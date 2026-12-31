@@ -27,7 +27,8 @@ Never replace a shell running as process 1.
 Text mode is the default with 20 editing lines.
 On tty1 the first screen can use direct writes
 to 80-column color text memory. Other terminals
-use ANSI styles. The HP 200LX console
+use ANSI styles. Use a real-mode kernel for local
+display. Even the text mode check uses BIOS INT 10h. The HP 200LX console
 uses monochrome unless you saved other settings.
 On tty1 in 80-column color text mode,
 -g uses CGA (640x200, 16 lines) and
