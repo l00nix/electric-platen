@@ -10,9 +10,13 @@ typedef union {
     unsigned char draft[25][COLS];
     char view[PREVIEW_ROWS][COLS];
     char file[BAND][CARRIAGE+2];
-    uint32_t palette[256];          /* PDF output, never used by the preview. */
+    /* PDF export can borrow the first 20 rows of both screen caches.
+       The progress message still paints row 20 (CGA) or 24 (text/EGA). */
+    uint32_t palette[256];
+    uint32_t offsets[20 * COLS / sizeof(uint32_t)];
 } ConsoleCells;
 extern ConsoleCells __far cells;
+extern ConsoleCells __far attributes;
 extern int typewriter;
 
 const char *preview(PrintPages *pages, int graphics, char *path);

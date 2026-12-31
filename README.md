@@ -29,7 +29,7 @@ man ep
 ep
 ```
 
-Read the [manual online](http://ept.8088retro.com/man/ep) before installing, or use `man ep` if your network manual lookup points to 8088retro. The package installs just `/bin/ep` and `/lib/man1/ep.1` (about 268 KiB combined when built from this branch). This build requires a kernel with `CONFIG_EXEC_OS2=y` and 281 KiB of program memory plus space for arguments and environment variables. See [memory and build](#memory-and-build) for 512 KiB machines.
+Read the [manual online](http://ept.8088retro.com/man/ep) before installing, or use `man ep` if your network manual lookup points to 8088retro. The package installs just `/bin/ep` and `/lib/man1/ep.1` (about 268 KiB combined when built from this branch). This build requires a kernel with `CONFIG_EXEC_OS2=y` and 278 KiB of program memory plus space for arguments and environment variables. See [memory and build](#memory-and-build) for 512 KiB machines.
 
 ## Feature comparison
 
@@ -52,7 +52,7 @@ The baseline is ZeroBaud’s DOS version 0.6.4. The ELKS build also includes the
 | Preview and export | ✅ Preview, graphics zoom, PDF progress and paginated plain text. All nine sample PDFs matched the later upstream engine byte for byte with matching inputs, filenames, linked pictures and style sheets. |
 | Printer Setup | 🟡 Both bundled descriptions (PDF and TTY), font lists and line widths. Unknown font codes survive editing. No external printer description files. |
 | Local printing | 🟡 File → Print sends confirmed plain text to a configured port. Tested with a file-backed serial port in QEMU. Real serial and parallel printers need testing. Printer-specific formatting is unavailable. |
-| Text and CGA | ✅ Text by default. Native 640×200 monochrome CGA with `-g` on local `tty1`. |
+| Text and CGA | ✅ Text by default. The HP 200LX uses a monochrome text palette unless you have saved preferences. Native 640×200 monochrome CGA with `-g` on local `tty1`. |
 | EGA | 🟡 Native 640×350 color graphics with `-ega` on `tty1`. Tested with VGA compatibility in QEMU. Original EGA hardware still needs testing. |
 | Serial mouse | 🟡 Microsoft-compatible protocol implemented. Real mouse tests welcome. |
 | MINIX and FAT saves | ✅ MINIX and FAT12/16/32 tested in QEMU. An earlier build also saved to a FAT12 RAM disk on an expanded Amstrad PPC512. See [saving and recovery](#saving-and-recovery). |
@@ -79,7 +79,7 @@ The status bar shows page, line on the page, column, view, paragraph style and d
 Choose **View → Ruler** to swap the document title for tab stops. **F6** also shows the ruler. Click the font and size fields for lists, or use **Format → Font** and **Format → Size**. The four alignment buttons select left, center, right and justified text. The right-hand scroll bar moves by line or screen. Drag its thumb to jump through the document. Wide pages show a horizontal bar in place of shortcuts. Click it to move along the current line.
 
 - `ep` starts an untitled document. `ep letter.doc` opens a Word for DOS document and `ep notes.txt` edits plain text. Word for Windows and DOCX are unsupported.
-- Text mode uses 20 lines. The PC console indicates formatting with color. Serial and Telnet terminals can show bold, italic, underline and strikeout together if they support ANSI styles. `ep -g letter.doc` uses 16 lines of 640×200 monochrome CGA on local `tty1`. `ep -ega letter.doc` uses 20 lines of 640×350 color EGA on the same console. Start in 80-column color text mode. The built-in font shows bold, italic and underline together. **Ctrl-Q** restores the console.
+- Text mode uses 20 lines. The PC console indicates formatting with color. On the HP 200LX, local text mode starts with a high-contrast monochrome palette. A valid `$HOME/epview.cfg` takes priority. EP reads the HP BIOS signature only on the local text console when there are no usable saved preferences. Serial and Telnet terminals can show bold, italic, underline and strikeout together if they support ANSI styles. `ep -g letter.doc` uses 16 lines of 640×200 monochrome CGA on local `tty1`. `ep -ega letter.doc` uses 20 lines of 640×350 color EGA on the same console. Start in 80-column color text mode. The built-in font shows bold, italic and underline together. **Ctrl-Q** restores the console.
 - **F1** shows keys. **Esc** or **F10** opens menus. **F8** starts a selection. Move to extend it. **Ctrl-B**, **Ctrl-T** and **Ctrl-U** toggle bold, italic and underline. **Ctrl-E** opens the character grid. **Ctrl-S** saves. **Ctrl-W** saves under another name.
 - **Ctrl-L** switches between Draft and editable Layout. **F2** opens Font, **F4** opens Size, **Ctrl-G** or **F5** jumps to a page, paragraph, section or note and **F6** edits a tab stop on the ruler. The menus include search and replace, paragraph formatting, columns, headers, tabs, borders, positioned text, style sheets, linked pictures, notes, bookmarks, an index and a table of contents.
 - **Ctrl-P** previews the current edits. Use **PgUp/PgDn** to change pages and **Esc** to return. In graphics mode, **W** toggles between full page and page width. **+** and **-** zoom further. A **+** after the page count means more pages may follow. Text preview uses fixed-width printer spacing. Graphics preview and PDF use the supplied PDF font measurements. Export PDF for the final layout.
@@ -121,9 +121,11 @@ Keep independent backups. Each successful replacement keeps the previous documen
 
 The editor uses one native 8086 executable, the ELKS C library and the ELKS segmented executable loader (`CONFIG_EXEC_OS2=y`). Open Watcom writes a 16-bit NE file. No DOS, OS/2 runtime, Nano-X or external font files are required.
 
-The tested executable is 267,906 bytes on disk. It needs 287,058 bytes before arguments and environment, up 764 bytes from build `9459946`. The heap (27,648 bytes) and stack (5,632 bytes) are unchanged. Allow about 281 KiB of free program memory in five blocks of approximately 64, 64, 54, 43 and 57 KiB. Leave space for arguments and environment variables. Fragmentation matters. If the shell reports insufficient memory while network services are active, try `env ep letter.doc` or `env ep -g letter.doc`. ELKS can release the shell's temporary data segment before loading the editor this way.
+The executable is 268,346 bytes on disk and requires 284,358 bytes before arguments and environment. Its 24 KiB heap and 5,632-byte stack fit in the main data segment. Allow about 278 KiB in five blocks of approximately 64, 64, 51, 46 and 54 KiB, plus space for arguments and environment variables. Fragmentation matters. If the shell reports insufficient memory while network services are active, try `env ep letter.doc` or `env ep -g letter.doc`. ELKS can release the shell's temporary data segment before loading the editor this way.
 
-With only 512 KiB, save any shell work first. In QEMU with a BIOS limit of 512 KiB, no upper memory, one console login and network services off, these commands worked even when the commands above ran out of memory.
+On the HP 200LX, if memory is still fragmented with networking enabled, try `env env ep letter.doc` or `env env ep -g letter.doc`. The second invocation of `env` can change which memory blocks are available to the loader. Never replace a shell running as process 1 with `exec`.
+
+On a 512 KiB system with a login prompt, save any shell work first. In QEMU with a BIOS limit of 512 KiB, no upper memory, one console login and network services off, these commands worked even when the commands above ran out of memory.
 
 ```sh
 exec env ep letter.doc
@@ -143,7 +145,7 @@ make -C "$TOPDIR/libc" -f watcom.mk MODEL=m
 make -f elks/Makefile
 ```
 
-On ELKS the dialogs, file commands and preview share a real-mode segment with the far tables. Before linking, `elks/calls.py` sets the alignment and combine flags on the named Watcom segments. This keeps the third code block below 54 KiB so the editor fits alongside the network stack on the QEMU test image. The build checks that the loader can use all five segments.
+On ELKS the dialogs, file commands, navigation and preview share a real-mode segment with the far tables. Before linking, `elks/calls.py` sets the alignment and combine flags on the named Watcom segments. This keeps the third code block below 51 KiB so the editor fits alongside the network stack on the QEMU test image. The build checks that the loader can use all five segments.
 
 The build compares two Open Watcom link modes. It retains short calls that reach their target without wrapping the 16-bit instruction pointer. This cuts loader work and avoids an incorrect jump observed in QEMU 11.1.
 
@@ -154,6 +156,8 @@ The executable is `build/elks/ep`. From a clean Git checkout, `make -f elks/Make
 In paired QEMU tests against DOS 0.6.4, two edits to LETTER.DOC in Draft and Layout produced byte-identical DOC and BAK files on FAT12. We also compare selection movement, typed half-point sizes and mixed formatting. The Go To tests cover Draft and Layout page differences, section changes and mixed note numbering. Save As produced identical DOC, TXT and converted DOC files. Paired tests also matched staged tab changes and an edited Heading 1 style sheet. ELKS preserves filename case in links, which can make DOC bytes differ from DOS. Dialogs and keyboard handling differ on terminals. Only the two bundled printer descriptions are available.
 
 In a separate QEMU console test with 512 KiB visible to ELKS, text, CGA and EGA opened documents, switched to Layout, saved changes and returned to login. FAT12, FAT16 and FAT32 retained byte-identical originals in their backups. FAT16 and FAT32 also exported the 116-page SHOPBOOK sample with its linked resources. These tests check memory fit and file contents. They do not measure 8088 speed.
+
+On an HP 200LX with TCP/IP, Telnet and FTP running, we started EP from a temporary Telnet shell using `exec env env`. The normal binary ran over Telnet. A test build replayed keystrokes and captured the local text and CGA screens. Both modes restored 80×25 text and produced the same documents, backups and style sheet as Telnet. All nine text screens matched the manually configured monochrome palette with no preferences file present. These tests left the main console shell running as process 1.
 
 `python3 tests/elks.py --help` describes the QEMU serial test. It uses a disposable copy of a bootable MINIX hard disk, the ELKS `mfs` utility and, for FAT tests, host mtools. Supply the image geometry if the BIOS needs it.
 

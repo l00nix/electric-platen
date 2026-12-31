@@ -125,14 +125,34 @@ static void put_in_string(Pdf *pdf, int letter) {
 /* How many bytes of the file come before the next one. */
 static uint32_t place_now(const Pdf *pdf) { return pdf->written + pdf->length; }
 
+#ifdef __ELKS__
+/* Keep the first object offsets in the idle screen cache. Only the
+   overflow needs a growing heap allocation, even for very long files. */
+enum { CACHED_OFFSETS = sizeof cells.offsets / sizeof *cells.offsets };
+static uint32_t __far *object_offset(Pdf *pdf, size_t index) {
+    return index < CACHED_OFFSETS ? &cells.offsets[index] : &pdf->places[index-CACHED_OFFSETS];
+}
+#define OFFSET(pdf,index) (*object_offset(pdf,index))
+#else
+enum { CACHED_OFFSETS = 0 };
+#define OFFSET(pdf,index) ((pdf)->places[index])
+#endif
+
 /* Begins an object: whatever other objects refer to by its number. */
 static void begin_object(Pdf *pdf, uint32_t number) {
+#ifdef __ELKS__
+    if (number > (size_t)-1) { pdf->is_short_of_memory = 1; return; }
+#endif
     if (number > pdf->object_count) {
-        if (!memory_grow((void **)&pdf->places, &pdf->place_room, (size_t)number, sizeof *pdf->places)) { pdf->is_short_of_memory = 1; return; }
-        memset(pdf->places + pdf->object_count, 0, ((size_t)number - pdf->object_count) * sizeof *pdf->places);
+        if (number > CACHED_OFFSETS) {
+            size_t needed = (size_t)number - CACHED_OFFSETS;
+            size_t used = pdf->object_count > CACHED_OFFSETS ? pdf->object_count - CACHED_OFFSETS : 0;
+            if (!memory_grow((void **)&pdf->places, &pdf->place_room, needed, sizeof *pdf->places)) { pdf->is_short_of_memory = 1; return; }
+            memset(pdf->places + used, 0, (needed - used) * sizeof *pdf->places);
+        }
         pdf->object_count = (size_t)number;
     }
-    pdf->places[(size_t)number - 1] = place_now(pdf);
+    OFFSET(pdf,(size_t)number - 1) = place_now(pdf);
     put_number(pdf, (int32_t)number);
     put_text(pdf, "0 obj\n");
 }
@@ -650,7 +670,7 @@ static void put_places(Pdf *pdf) {
     put_number(pdf, (int32_t)pdf->object_count + 1);
     put_text(pdf, "\n0000000000 65535 f \n");
     for (number = 0; number < pdf->object_count; ++number) {
-        put_digits(pdf, pdf->places[number], 10);
+        put_digits(pdf, OFFSET(pdf,number), 10);
         put_text(pdf, " 00000 n \n");
     }
     put_text(pdf, "trailer\n<</Size ");
@@ -677,6 +697,9 @@ static int put_file(Pdf *pdf, const PdfWishes *wishes) {
     }
     if (print_failed(pdf->pages)) pdf->is_short_of_memory = 1;
     if (pdf->has_failed || pdf->is_short_of_memory) return 1;
+#ifdef __ELKS__
+    print_release_sheets(pdf->pages);
+#endif
     first_picture = FIRST_PAGE_OBJECT + (uint32_t)page * OBJECTS_FOR_PAGE;
     for (number = 0; number < pdf->picture_count; ++number)
         put_picture(pdf, first_picture + (uint32_t)number * 2, pdf->pictures[number].name, wishes);
@@ -725,7 +748,8 @@ const char *pdf_write(PrintPages *pages, const char *path, const PdfWishes *wish
     pdf->pages = pages;
 #ifdef __ELKS__
     /* Export owns the display cache until the editor redraws. */
-    pdf->colors = cells.palette;
+    pdf->colors = attributes.palette;
+    fmemset(cells.offsets,0,sizeof cells.offsets);
     /* New files only. O_EXCL protects the source and works on FAT. */
     pdf->file = open(path, O_WRONLY | O_CREAT | O_EXCL, 0666);
 #else

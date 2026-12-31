@@ -11,6 +11,7 @@ enum { NORMAL = 0, BRIGHT = 1, UNDER = 2, EMPHASIS = 4, SELECTED = 8,
 
 const unsigned char __far *cga_shape(unsigned ch);
 int pc_console(void);
+int hp200lx(void);
 extern int ega;
 int cga_open(void);
 void paper_ink(void);

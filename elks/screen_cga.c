@@ -27,6 +27,22 @@ int pc_console(void) {
     return 1 + in.st_rdev-console.st_rdev;
 }
 
+/* Match the HP 200LX BIOS model reply as ELXcap does. Read the ROM
+   without executing firmware or changing any video registers. */
+int hp200lx(void) {
+    const unsigned char __far *rom = (const unsigned char __far *)0xf0000000UL;
+    static const unsigned char reply[] = {0xbb,0x50,0x48,0xb9,2,1,0xba};
+    unsigned i, j;
+    for (i=0; i<13; ++i)
+        if (rom[0xff36+i] != "ROM BIOS Ver "[i]) return 0;
+    for (i=0xd000; i<=0xe000-10; ++i) {
+        if (rom[i] != reply[0]) continue;
+        for (j=1; j<sizeof reply && rom[i+j]==reply[j]; ++j) {}
+        if (j==sizeof reply && rom[i+8]==2 && rom[i+9]==0xcf) return 1;
+    }
+    return 0;
+}
+
 int ega;
 static int planes = -1;
 

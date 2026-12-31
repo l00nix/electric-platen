@@ -47,7 +47,7 @@ int settings(int k, Style *style);
 int action_list(const char *title, const char *const *items, int count);
 int ruler_tab(int *values);
 void options(int k);
-void load_view(void);
+void load_view(int local_text);
 extern unsigned char tty_fonts;
 const char *font_label(int font, char *text);
 int scheme_ink(int color);

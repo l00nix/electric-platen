@@ -54,6 +54,9 @@ PrintPages *print_begin(const Document *document);
 PrintPages *print_begin_kept(const Document *document, const KeptSheets *kept);
 void print_keep(PrintPages *pages, KeptSheets *kept);
 void print_end(PrintPages *pages);
+#ifdef __ELKS__
+void print_release_sheets(PrintPages *pages);
+#endif
 /* Finds one more page. Returns 1 when all are known. */
 int print_count_on(PrintPages *pages);
 unsigned print_known(const PrintPages *pages);  /* How many are known until now, */

@@ -719,11 +719,22 @@ static int view_file(int save) {
 }
 
 /* Batch printing and list generation never depend on screen settings. */
-void load_view(void) {
+void load_view(int local_text) {
     view_settings.ribbon = view_settings.status_bar = view_settings.line_numbers = 1;
     view_settings.vertical_scroll = view_settings.horizontal_scroll = 1;
     view_settings.hidden_text = 1;
-    view_file(0);
+    if (!view_file(0) && local_text && hp200lx()) {
+        /* Black and White with distinct ink and paper for the LCD
+           hotkeys, buttons, scroll bars and dialog edges as well. */
+        static const unsigned char controls[] = {
+            0x70,0x0f,0x70,0x70,0x70,0x00,0x70,0x07,0x70,0x07,0x07
+        };
+        int i;
+        scheme = 3;
+        for (i=0; i<11; ++i) pairs[i] = preset(scheme,i);
+        memcpy(pairs+11,controls,sizeof controls);
+        custom = 1;
+    }
 }
 
 /* Search direction and screen marks are session preferences, outside

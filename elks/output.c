@@ -10,6 +10,7 @@
 #include <unistd.h>
 
 ConsoleCells __far cells;
+ConsoleCells __far attributes;
 
 static int interrupted;
 

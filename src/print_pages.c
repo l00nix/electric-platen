@@ -527,6 +527,15 @@ PrintPages *print_begin_kept(const Document *document, const KeptSheets *kept) {
 
 void print_keep(PrintPages *pages, KeptSheets *kept) { sheets_keep(pages->sheets, kept); }
 
+#ifdef __ELKS__
+/* PDF has emitted the last content stream. Free the page cache before
+   reading linked pictures. Only print_end may follow this call. */
+void print_release_sheets(PrintPages *pages) {
+    sheets_free(pages->sheets);
+    pages->sheets = NULL;
+}
+#endif
+
 void print_end(PrintPages *pages) {
     if (!pages) return;
     sheets_free(pages->sheets);

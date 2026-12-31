@@ -328,6 +328,19 @@ def smoke(guest):
         guest.send(b"\x11n")
 
 
+def check_pdf_offsets(guest):
+    """Verify every object after the PDF index grows beyond the screen cache."""
+    pdf = guest.get("pages.pdf")
+    start = int(pdf.rsplit(b"startxref", 1)[1].split()[0])
+    lines = pdf[start:].splitlines()
+    assert lines[0] == b"xref"
+    count = int(lines[1].split()[1])
+    assert count > 400
+    for number in range(1, count):
+        offset = int(lines[number+2].split()[0])
+        assert pdf.startswith(b"%d 0 obj" % number, offset), (number, offset)
+
+
 def check_smoke(guest):
     backup = "bak" if guest.args.fat else "BAK"
     assert guest.get("letter." + backup) == (ROOT / "demos/LETTER.DOC").read_bytes()
@@ -586,6 +599,7 @@ def test(args, seed):
     with tempfile.TemporaryDirectory(prefix="ep-") as tmp:
         guest = Guest(args, Path(tmp))
         data = originals(seed, args.files)
+        guest.put("pages.txt", b"Page\f" * 139 + b"End")
         guest.put("letter.doc", (ROOT / "demos/LETTER.DOC").read_bytes())
         guest.put("news.doc", (ROOT / "demos/NEWSLET.DOC").read_bytes())
         guest.put("chart.scr", (ROOT / "demos/CHART.SCR").read_bytes())
@@ -600,6 +614,7 @@ def test(args, seed):
             dialogs(guest)
             selection_and_size(guest)
             smoke(guest)
+            assert b"PDF saved." in guest.shell("ep -p pages.txt pages.pdf")
             text_features(guest)
             annotations(guest)
             ruler_and_contents(guest)
@@ -611,6 +626,7 @@ def test(args, seed):
         finally:
             guest.stop()
         check_smoke(guest)
+        check_pdf_offsets(guest)
         cfg = guest.get("epview.cfg")
         assert len(cfg) == 34 and cfg[:4] == b"EPV2" and cfg[10] & 64 and cfg[11] == 1
         assert cfg[13] == 128 and not cfg[10] & 32

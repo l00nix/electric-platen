@@ -52,7 +52,7 @@ static char output[256];
 static unsigned used;
 static int invalidate = 1;
 #define screen cells.draft
-static unsigned char __far colors[ROWS][WIDTH];
+#define colors attributes.draft
 static unsigned char row[WIDTH], ink[WIDTH];
 /* Flush complete runs instead of issuing a system call for each character. */
 static void flush(void) {
@@ -1152,7 +1152,7 @@ int ask(const char *question) {
 }
 
 /* Leave room in the third code block for a fragmented ELKS console.
-   These windows and file commands fit beside the forms and preview. */
+   Keep dialogs, file commands and navigation beside the forms and preview. */
 #pragma code_seg("EP_WINDOWS", "FAR_DATA")
 
 /* Window edges use CP437 glyphs also present in code page 850. */
@@ -1751,8 +1751,6 @@ static void paper_command(int k) {
     invalidate = 1;
 }
 
-#pragma code_seg()
-
 /* Compare the document positions as well as the time. A pointer over
    the same screen cell can refer to different words after a scroll. */
 static void press_text(void) {
@@ -2042,14 +2040,16 @@ static int pick_letter(void) {
     }
 }
 
+#pragma code_seg()
+
 /* Route keyboard commands to the original editing engine. */
 static void run(void) {
     int marking = 0;
     hint_row = last_row+2;
-    load_view();
+    local_pc = pc_console();
+    load_view(local_pc && !graphics);
     typewriter = !view_settings.printed_breaks;
     paged = view_settings.layout;
-    local_pc = pc_console();
     lines_hidden_progress = progress;
     lines_begin(&layout, &doc);
     lines_remember(&layout);

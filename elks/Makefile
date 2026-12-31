@@ -18,9 +18,11 @@ CFLAGS = -mcmodel=m -bnone -march=i86 -std=c99 -fsigned-char -msoft-float \
          -fno-stack-check -fnostdlib -Wc,-zm -Wc,-zev -Wc,-zls -Wc,-x -Wc,-wcd=303 \
          -Os -Wc,-oe=13 -D__ELKS__ -Ielks -Isrc -I$(EP) -I$(TOPDIR)/libc/include \
          -I$(TOPDIR)/elks/include -I$(TOPDIR)/libc/include/watcom
+# A 24 KiB heap leaves room for the network stack on the HP 200LX.
+# Keep the full stack for nested Layout and export operations.
 LDFLAGS = -bos2 -s -Wl,option -Wl,dosseg -Wl,option -Wl,start=_start \
           -Wl,option -Wl,nodefaultlibs -Wl,option -Wl,stack=5632 \
-          -Wl,option -Wl,heapsize=27648 -Wl,option -Wl,packcode=65520 \
+          -Wl,option -Wl,heapsize=24576 -Wl,option -Wl,packcode=65520 \
           -Wl,option -Wl,eliminate -Wl,library -Wl,$(LIBC)
 LIBC = $(TOPDIR)/libc/libcm.lib
 
