@@ -1,6 +1,10 @@
 /* Writes a PDF file. The format: PDF Reference, third edition (version 1.4), Adobe 2001: 3.4 file structure, 4 graphics, 5 text,
  * D.1 the letters' codes. The page's own unit is the twip, 1440 to an inch, so that all places are whole numbers. */
 #include "pdf_file.h"
+#ifdef __ELKS__
+#include "store.h"
+#include "proof.h"
+#endif
 #include "memory.h"
 #include "page_list.h"
 #include "picture_image.h"
@@ -10,7 +14,7 @@
 #include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
-#ifdef __WATCOMC__
+#if defined(__WATCOMC__) && !defined(__ELKS__)
 #include <io.h>
 #include <sys/stat.h>
 #else
@@ -20,7 +24,12 @@
 #define O_BINARY 0
 #endif
 
-enum { BUFFER_SIZE = 1024, NAME_ROOM = 82, PATH_SIZE = 260 };
+#ifdef __ELKS__
+enum { BUFFER_SIZE = 512 };
+#else
+enum { BUFFER_SIZE = 1024 };
+#endif
+enum { NAME_ROOM = 82, PATH_SIZE = 260 };
 enum { FAMILIES = 3, SYMBOL_FONT = 12, FONTS };   /* Four looks of each family, and Symbol. */
 enum { CATALOG = 1, PAGE_LIST, RESOURCES, INFORMATION, FIRST_PAGE_OBJECT }; /* The numbers of the file's first objects. */
 enum { OBJECTS_FOR_PAGE = 3 };                    /* The page, what is on it, and how long that is. */
@@ -53,7 +62,11 @@ typedef struct {
     PictureName *pictures;
     size_t picture_count, picture_room;
     ShownPicture shown;
+#ifdef __ELKS__
+    uint32_t __far *colors;
+#else
     uint32_t colors[MOST_COLORS];  /* Of the picture being written. */
+#endif
     int color_count, color_found;
     uint8_t packed[128];           /* Different bytes that wait to be written together. */
     int packed_count, repeated;    /* How often the last byte came. */
@@ -492,25 +505,28 @@ static void put_picture(Pdf *pdf, uint32_t object, const char *name, const PdfWi
 
 /* ---- The file ---- */
 
+#ifndef __ELKS__
 typedef struct { const PageList *list; const PrintOutput *output; } PagePart;
 
 void pdf_play_early(void *context) {
     const PagePart *part = context;
     page_list_play(part->list, part->output);
 }
+#endif
 
 /* Writes a page: what is on it, and the objects that say so. */
 static void put_page(Pdf *pdf, unsigned page, const PdfWishes *wishes) {
     const uint32_t object = FIRST_PAGE_OBJECT + (uint32_t)page * OBJECTS_FOR_PAGE;
     PageContext context;
     PrintOutput output;
+#ifndef __ELKS__
     PageList list;
     PagePart part;
+#endif
     int32_t width;
     uint32_t start;
     context.pdf = pdf;
     context.wishes = wishes;
-    memset(&list, 0, sizeof list);
     memset(&output, 0, sizeof output);
     output.context = &context;
     output.run = page_run;
@@ -538,6 +554,12 @@ static void put_page(Pdf *pdf, unsigned page, const PdfWishes *wishes) {
     pdf->font = -1;
     pdf->shown.number = 0;
     put_text(pdf, ".05 0 0 .05 0 0 cm\n"); /* From here on in twips. */
+#ifdef __ELKS__
+    /* Both ends are resident. Stream the runs straight to disk so a long
+       page cannot take the memory needed for decoding its pictures. */
+    if (!print_page(pdf->pages,page,&output)) pdf->is_short_of_memory = 1;
+#else
+    memset(&list, 0, sizeof list);
     list.play_early = pdf_play_early;
     list.context = &part;
     part.list = &list;
@@ -546,6 +568,7 @@ static void put_page(Pdf *pdf, unsigned page, const PdfWishes *wishes) {
     if (list.has_failed) pdf->is_short_of_memory = 1;
     page_list_play(&list, &output);
     page_list_free(&list);
+#endif
     show_picture(pdf);
     end_text(pdf);
     start = place_now(pdf) - start;
@@ -664,6 +687,7 @@ static int put_file(Pdf *pdf, const PdfWishes *wishes) {
     return 1;
 }
 
+#ifndef __ELKS__
 /* Creates a file beside the one that is wanted, under a name that isn't taken. */
 static int create_temporary(char *name, const char *path) {
     size_t length = strlen(path), scan = length;
@@ -681,34 +705,57 @@ static int create_temporary(char *name, const char *path) {
     return file;
 }
 
+#endif
+
 const char *pdf_write(PrintPages *pages, const char *path, const PdfWishes *wishes, int *was_stopped) {
     static const char cannot_write[] = "The PDF file couldn't be written. The disk may be full or protected.";
     static const char no_memory[] = "There isn't enough memory for that.";
     Pdf *pdf = memory_resize(NULL, sizeof *pdf);
+#ifndef __ELKS__
     char *temporary = memory_resize(NULL, PATH_SIZE);
+#endif
     const char *problem = NULL;
     *was_stopped = 0;
+#ifdef __ELKS__
+    if (!pdf) return no_memory;
+#else
     if (!pdf || !temporary) { memory_free(pdf); memory_free(temporary); return no_memory; }
+#endif
     memset(pdf, 0, sizeof *pdf);
     pdf->pages = pages;
+#ifdef __ELKS__
+    /* Export owns the display cache until the editor redraws. */
+    pdf->colors = cells.palette;
+    /* New files only. O_EXCL protects the source and works on FAT. */
+    pdf->file = open(path, O_WRONLY | O_CREAT | O_EXCL, 0666);
+#else
     pdf->file = create_temporary(temporary, path);
+#endif
     if (pdf->file < 0) problem = cannot_write;
     else {
         *was_stopped = !put_file(pdf, wishes);
         if (close(pdf->file)) pdf->has_failed = 1;
         if (pdf->has_failed) problem = cannot_write;
         else if (pdf->is_short_of_memory) problem = no_memory;
+#ifdef __ELKS__
+        if (store_failed() || format_damage()) problem = "Error reading document.";
+        if (problem || *was_stopped) unlink(path);
+        sync();
+#else
         if (!problem && !*was_stopped) {
-#ifdef __WATCOMC__
+#if defined(__WATCOMC__) && !defined(__ELKS__)
             remove(path); /* DOS can't put a file in the place of another. */
 #endif
             if (rename(temporary, path)) problem = cannot_write;
         }
         if (problem || *was_stopped) remove(temporary);
+#endif
     }
     memory_free(pdf->places);
     memory_free(pdf->pictures);
     memory_free(pdf);
+#ifndef __ELKS__
     memory_free(temporary);
+#endif
     return problem;
 }

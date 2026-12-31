@@ -1,7 +1,14 @@
 /* DOS code pages. The upper halves are generated from the Unicode mapping tables of cp437 and cp850. */
 #include "codepage.h"
 
-static const uint16_t upper_half_437[128] = {
+#ifdef __ELKS__
+/* Keep the two tables with the other fonts, outside the near heap. */
+typedef uint16_t __far PageLetter;
+#else
+typedef uint16_t PageLetter;
+#endif
+
+static const PageLetter upper_half_437[128] = {
     0x00C7, 0x00FC, 0x00E9, 0x00E2, 0x00E4, 0x00E0, 0x00E5, 0x00E7,
     0x00EA, 0x00EB, 0x00E8, 0x00EF, 0x00EE, 0x00EC, 0x00C4, 0x00C5,
     0x00C9, 0x00E6, 0x00C6, 0x00F4, 0x00F6, 0x00F2, 0x00FB, 0x00F9,
@@ -20,7 +27,7 @@ static const uint16_t upper_half_437[128] = {
     0x00B0, 0x2219, 0x00B7, 0x221A, 0x207F, 0x00B2, 0x25A0, 0x00A0,
 };
 
-static const uint16_t upper_half_850[128] = {
+static const PageLetter upper_half_850[128] = {
     0x00C7, 0x00FC, 0x00E9, 0x00E2, 0x00E4, 0x00E0, 0x00E5, 0x00E7,
     0x00EA, 0x00EB, 0x00E8, 0x00EF, 0x00EE, 0x00EC, 0x00C4, 0x00C5,
     0x00C9, 0x00E6, 0x00C6, 0x00F4, 0x00F6, 0x00F2, 0x00FB, 0x00F9,
@@ -40,14 +47,14 @@ static const uint16_t upper_half_850[128] = {
 };
 
 /* Word 5.5 knows these two; any other page is read as 437. */
-static const uint16_t *upper_half(int code_page) { return code_page == 850 ? upper_half_850 : upper_half_437; }
+static const PageLetter *upper_half(int code_page) { return code_page == 850 ? upper_half_850 : upper_half_437; }
 
 uint32_t letter_from_byte(uint8_t byte, int code_page) {
     return byte < 128 ? byte : upper_half(code_page)[byte - 128];
 }
 
 int byte_from_letter(uint32_t letter, int code_page) {
-    const uint16_t *letters = upper_half(code_page);
+    const PageLetter *letters = upper_half(code_page);
     int place;
     if (letter < 128) return (int)letter;
     for (place = 0; place < 128; ++place)

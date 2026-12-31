@@ -83,9 +83,12 @@ int paper_leaves_out(LineBreaker *breaker, uint32_t place, int letter) {
     return !(letter >= FIRST_NOTE_FIELD && letter <= LAST_FIELD && field_value(breaker, place, letter));
 }
 
-#if SCREEN_COPY
+#if SCREEN_COPY || defined(__ELKS__)
 /* Screen symbols keep their ordinary meaning unless their format hides them. */
 int screen_leaves_out(LineBreaker *breaker, uint32_t place, int letter) {
+#ifdef __ELKS__
+    if (breaker->is_paper) return paper_leaves_out(breaker, place, letter);
+#endif
     return letter >= 0 && paper_look(breaker, place)->is_hidden && paper_leaves_out(breaker, place, letter);
 }
 
@@ -171,15 +174,14 @@ static int is_all_hidden(LineBreaker *breaker, uint32_t start, uint32_t *next) {
     int letter, is_hidden = 1;
     breaker->shows_hidden = 0;
     for (;; ++place) {
-#if SCREEN_COPY
-        {
+#if SCREEN_COPY || defined(__ELKS__)
+        if (!breaker->is_paper) {
             unsigned count;
             const uint8_t *bytes = screen_text_run(breaker, &place, &count);
             letter = bytes ? *bytes : -1;
-        }
-#else
-        letter = text_byte(&breaker->text, place);
+        } else
 #endif
+            letter = text_byte(&breaker->text, place);
         if (letter < 0 || (letter == LETTER_CR && text_byte(&breaker->text, place + 1) == LETTER_LF)) break;
         is_hidden = paper_leaves_out(breaker, place, letter);
         if (!is_hidden || letter == LETTER_BREAK) break;
@@ -358,9 +360,11 @@ void paper_align_line(LineBreaker *breaker, TextLine *line, int alignment) {
     for (place = line->start; place < line->end; ) {
         unsigned count, letters;
         const uint8_t *bytes;
-#if SCREEN_COPY
-        screen_text_run(breaker, &place, &count);
-        if (place >= line->end) break;
+#if SCREEN_COPY || defined(__ELKS__)
+        if (!breaker->is_paper) {
+            screen_text_run(breaker, &place, &count);
+            if (place >= line->end) break;
+        }
 #endif
         bytes = text_run(&breaker->text, place, &count);
         const uint32_t from = place;
@@ -470,15 +474,16 @@ void paper_measure_behind(LineBreaker *breaker, uint32_t place, int most, int32_
         const uint16_t *table;
         int width;
         unsigned count;
-#if SCREEN_COPY
-        bytes = screen_text_run(breaker, &place, &count);
-        if (!bytes) break;
-        count = scan_printable(bytes, count);
-        width = 1;
-        table = NULL;
-#else
-        count = paper_run(breaker, place, &bytes, &width, &table);
+#if SCREEN_COPY || defined(__ELKS__)
+        if (!breaker->is_paper) {
+            bytes = screen_text_run(breaker, &place, &count);
+            if (!bytes) break;
+            count = scan_printable(bytes, count);
+            width = 1;
+            table = NULL;
+        } else
 #endif
+            count = paper_run(breaker, place, &bytes, &width, &table);
         if (count) {
             unsigned offset;
             for (offset = 0; offset < count && *all <= most; ++offset, ++place) {

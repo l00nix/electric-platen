@@ -1,27 +1,73 @@
-CC = ia16-elf-gcc
-CORE = document edit memory store formats word_open word_save text_open scan utf8 codepage properties paragraph_extras sections styles style_lookup hidden_text style_files lines paper_lines screen_lines printer
-CFLAGS = -Os -std=gnu99 -Wall -Wextra -march=i8086 -mtune=i8086 -melks-libc -mcmodel=medium -Isrc -ffunction-sections -fdata-sections -fstack-usage
-OBJ = $(addprefix build/elks/,$(addsuffix .o,$(CORE))) build/elks/console.o build/elks/screen_cga.o
-build/elks/ep: $(OBJ)
-	$(CC) $(CFLAGS) -maout-stack=8192 -maout-heap=28672 -Wl,--gc-sections,-Map,$@.map $^ -o $@
-build/elks/%.o: src/%.c $(wildcard src/*.h) elks/Makefile
-	@mkdir -p build/elks
-	@$(CC) $(CFLAGS) -c $< -o $@
-build/elks/screen_lines.o: src/paper_lines.c
-build/elks/console.o build/elks/screen_cga.o: build/elks/%.o: elks/%.c elks/screen_cga.h $(wildcard src/*.h) elks/Makefile
-	@mkdir -p build/elks
-	@$(CC) $(CFLAGS) -c $< -o $@
+# Open Watcom medium model, native ELKS libc. Three code segments, a far
+# data segment for caches and tables, and the usual data, heap and stack.
+HOSTCC ?= cc
+WCC = owcc
+EP = build/elks
+CORE = document memory store formats word_open text_open scan utf8 codepage \
+       properties paragraph_extras sections styles style_sheet style_lookup \
+       hidden_text entries insert picture_file search word_count \
+       edit word_save style_files lines paper_lines lists sheets print_pages \
+       print_strokes picture_image pdf_file
+CONSOLE = console mouse browse tools settings screen_cga keys paths attached \
+          metrics proof output
+OBJECTS = $(addprefix $(EP)/,$(addsuffix .obj,$(CORE) $(CONSOLE)))
+HEADERS = $(wildcard src/*.h elks/*.h) elks/Makefile
+CFLAGS = -mcmodel=m -bnone -march=i86 -std=c99 -fsigned-char -msoft-float \
+         -fno-stack-check -fnostdlib -Wc,-zm -Wc,-zev -Wc,-zls -Wc,-x -Wc,-wcd=303 \
+         -Os -D__ELKS__ -Ielks -Isrc -I$(EP) -I$(TOPDIR)/libc/include \
+         -I$(TOPDIR)/elks/include -I$(TOPDIR)/libc/include/watcom
+LDFLAGS = -bos2 -s -Wl,option -Wl,dosseg -Wl,option -Wl,start=_start \
+          -Wl,option -Wl,nodefaultlibs -Wl,option -Wl,stack=5632 \
+          -Wl,option -Wl,heapsize=27648 -Wl,option -Wl,packcode=65520 \
+          -Wl,option -Wl,eliminate -Wl,library -Wl,$(LIBC)
+LIBC = $(TOPDIR)/libc/libcm.lib
+
+.DELETE_ON_ERROR:
+all: $(EP)/ep
+
+$(EP):
+	@mkdir -p $@
+
+# Keep WLINK's short calls except those that wrap IP on a real 8086.
+# QEMU 11.1 TCG can follow a wrapped call into the next 64 KiB.
+$(EP)/ep: $(OBJECTS) $(LIBC) elks/calls.py
+	$(WCC) $(LDFLAGS) -o $(EP)/short $(OBJECTS)
+	$(WCC) $(LDFLAGS) -Wl,option -Wl,nofarcalls -Wl,option -Wl,map=$(EP)/ep.map -o $@ $(OBJECTS)
+	python3 elks/calls.py $@ $(EP)/short
+	rm -f $(EP)/short
+	@os2dump $@ | awk '/Automatic data segment:/ { data = $$NF } \
+	  /Dynamic heap size:|^Stack size:/ { extra += $$NF } \
+	  /Minimum allocation:/ { size[++n] = $$NF } \
+	  END { if (!data || n > 5 || n < data) exit 1; size[data] += extra; \
+	    for (i=1; i<=n; ++i) { if (size[i] > 65520) exit 1; total += size[i] } \
+	    print n, "ELKS segments,", total, "bytes before arguments and environment" }' \
+	  || { echo "Check os2dump and the ELKS segment limits." >&2; exit 1; }
+
+$(addprefix $(EP)/,$(addsuffix .obj,$(CORE))): $(EP)/%.obj: src/%.c $(HEADERS) | $(EP)
+	$(WCC) -c $(CFLAGS) -o $@ $<
+$(addprefix $(EP)/,$(addsuffix .obj,$(CONSOLE))): $(EP)/%.obj: elks/%.c $(HEADERS) | $(EP)
+	$(WCC) -c $(CFLAGS) -o $@ $<
+
+$(EP)/metrics.h: elks/metrics.py printers/pdf.epf | $(EP)
+	python3 $^ > $@
+$(EP)/metrics.obj: $(EP)/metrics.h
+
+# Compute the upstream fixed-color choices on the build host.
+$(EP)/palette.h: elks/palette.c src/colors.c src/color_math.c src/memory.c src/color_schemes.inc src/colors.h src/color_model.h | $(EP)
+	$(HOSTCC) -std=c99 -Isrc -o $(EP)/palette $(filter %.c,$^)
+	$(EP)/palette > $@
+$(EP)/settings.obj: $(EP)/palette.h
 
 # Stage a standalone EPT development catalogue for testing and mirror import.
 .PHONY: ept
 ept: build/elks/ep elks/ep.1
 	@set -e; dir=build/ept/nightly; pkg=$$dir/pool/ep; \
 	mkdir -p $$pkg/bin $$pkg/lib/man1; \
-	install -m755 $< $$pkg/bin/ep; install -m644 elks/ep.1 $$pkg/lib/man1/ep.1; \
+	install -m755 build/elks/ep $$pkg/bin/; install -m644 elks/ep.1 $$pkg/lib/man1/ep.1; \
 	rev=$$(git rev-parse --short=7 HEAD); version=0.6.4-$$rev; echo $$version >$$pkg/VERSION; \
 	echo 'ep Electric Platen - Word for DOS document editor' >$$dir/desc; \
 	{ echo '#ept1'; for file in /bin/ep /lib/man1/ep.1; do \
-		mode=644; test "$$file" != /bin/ep || mode=755; \
+		mode=755; test "$$file" != /lib/man1/ep.1 || mode=644; \
 		sum=$$(md5sum "$$pkg$$file" | cut -d' ' -f1); \
 		echo ep $$version $$sum $$(wc -c <"$$pkg$$file") $$mode $$file; \
 	done; echo '#end'; } >$$dir/index

@@ -1,14 +1,21 @@
 /* Utilities > Word Count. Kept in its own DOS overlay so typing pays only for the command call. */
+#ifdef __ELKS__
+#include "commands.h"
+#else
 #include "word_count.h"
-#include "codepage.h"
 #include "layout_view.h"
+#endif
+#include "codepage.h"
 #include "properties.h"
 #include "styles.h"
 #include <string.h>
 
 enum { KIND_SKIP, KIND_MARK, KIND_LINE, KIND_SPACE, KIND_TAB, KIND_OTHER, KIND_LETTER, KIND_FIELD };
 enum { COUNT_WIDTH = 74, COUNT_HEIGHT = 13, PROGRESS_STEP = 4096 };
+#ifndef __ELKS__
 static int count_stopped; /* Keeps Esc after pages_count() clears its own stopped flag. */
+
+#endif
 
 /* A partial word and paragraph survive both store pages and formatting changes. */
 typedef struct {
@@ -49,6 +56,7 @@ static void make_kinds(uint8_t *kinds, int code_page) {
     }
 }
 
+#ifndef __ELKS__
 /* Writes all 32 bits with thousands commas; the caller supplies at least 14 bytes. */
 static void count_number(char *text, uint32_t number) {
     char reversed[14];
@@ -93,6 +101,15 @@ static int show_progress(Counting *counting, int pages) {
     }
     return word_count_stop();
 }
+
+#else
+/* Poll between blocks without consuming the next editing command. */
+static int show_progress(Counting *counting, int pages) {
+    (void)counting;
+    (void)pages;
+    return cancelled();
+}
+#endif
 
 /* Words are whitespace/break-delimited stretches containing a letter or digit: apostrophes and hyphens stay inside;
    formatting changes and optional hyphens do not split them, and optional hyphens are not characters. Hard spaces
@@ -170,6 +187,37 @@ static int count_range(Counting *counting, const Document *document, uint32_t fr
     return 1;
 }
 
+#ifdef __ELKS__
+/* The ELKS message row has room for one set of totals at a time. */
+void word_count(void) {
+    static char report[80];
+    Counting counting;
+    Count *total = &counting.document;
+    uint32_t from = begin(), to = finish();
+    char *out;
+    int status;
+    memset(&counting, 0, sizeof counting);
+    make_kinds(counting.kinds, ed.document.code_page);
+    if (from == to) {
+        strcpy(report, "Document");
+        from = 0;
+        to = ed.document.main_end;
+    } else strcpy(report, "Selection");
+    status = count_range(&counting, &ed.document, from, to, total);
+    if (status <= 0) {
+        message = status < 0 ? "Read error during count." : "Cancelled.";
+        return;
+    }
+    out = report + strlen(report);
+    strcpy(out, "  Words ");
+    out = decimal(out+8, total->words);
+    strcpy(out, "  Chars ");
+    out = decimal(out+8, total->letters + total->spaces);
+    strcpy(out, "  Paragraphs ");
+    decimal(out+13, total->paragraphs);
+    message = report;
+}
+#else
 /* Right alignment leaves room for the largest 32-bit count, and for an unfinished page count. */
 static void draw_number(int row, int right, uint32_t number, int at_least) {
     char text[24];
@@ -284,3 +332,4 @@ void word_count_command(Window *window) {
     redraw_all(window);
     if (result < 0) explain(window, EDIT_NO_ROOM);
 }
+#endif

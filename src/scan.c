@@ -1,7 +1,7 @@
 /* The scanning of scan.h in C, for systems other than DOS. */
 #include "scan.h"
 
-#ifndef __WATCOMC__
+#if !defined(__WATCOMC__) || defined(__ELKS__)
 unsigned scan_ascii(const uint8_t *bytes, unsigned count) {
     unsigned number = 0;
     while (number < count && bytes[number] >= 0x20 && bytes[number] <= 0x7E) ++number;

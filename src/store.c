@@ -116,9 +116,15 @@ static void scratch_name(char *name, unsigned number) {
     digits[1] = (char)('0' + number / 10 % 10);
     digits[2] = (char)('0' + number % 10);
     digits[3] = 0;
+#ifdef __ELKS__
+    strcpy(name + length, "eptmp");
+    strcpy(name + length + 5, digits);
+    strcat(name, ".tmp");
+#else
     strcpy(name + length, "EPTMP");
     strcat(name, digits);
     strcat(name, ".TMP");
+#endif
 }
 
 /* A copy of a text in memory of its own, or NULL without memory. */
@@ -133,6 +139,11 @@ static int make_scratch_file(void) {
     char name[LONGEST_PATH];
     unsigned number;
     if (files[SCRATCH].handle >= 0) return 1;
+#ifdef __ELKS__
+    /* A previous document can leave dirty blocks behind. Finish writing
+       them before FAT directory lookup consumes the kernel stack. */
+    sync();
+#endif
     for (number = 0; number < 1000; ++number) {
         scratch_name(name, number);
         files[SCRATCH].handle = open(name, O_RDWR | O_CREAT | O_EXCL | O_BINARY, 0600);
@@ -173,13 +184,15 @@ static int write_slot(int number) {
     return 1;
 }
 
+/* Share one zero block between new scratch pages and short piece lists. */
+const uint8_t store_zeros[STORE_PAGE] = {0};
+
 /* Makes the scratch file at least this long. Returns 0 if the disk is full. */
 static int extend_scratch_file(uint32_t end) {
-    static const uint8_t zeros[STORE_PAGE] = {0};
     if (!make_scratch_file()) return 0;
     while (disk_end < end) {
         if (lseek(files[SCRATCH].handle, (long)disk_end, SEEK_SET) < 0 ||
-            write(files[SCRATCH].handle, zeros, STORE_PAGE) != STORE_PAGE) return 0;
+            write(files[SCRATCH].handle, store_zeros, STORE_PAGE) != STORE_PAGE) return 0;
         ++store_writes;
         disk_end += STORE_PAGE;
     }
@@ -376,7 +389,7 @@ static int open_with_path(const char *path) {
 int store_open_file(const char *path, uint32_t *size) {
     int file;
     long length;
-#ifdef __WATCOMC__
+#if defined(__WATCOMC__) && !defined(__ELKS__)
     /* DOS would let a file be deleted through one opening while another still reads it, so there is only one. */
     file = open_with_path(path);
     if (file) {

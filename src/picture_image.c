@@ -4,7 +4,7 @@
 #include "memory.h"
 #include <fcntl.h>
 #include <string.h>
-#ifdef __WATCOMC__
+#if defined(__WATCOMC__) && !defined(__ELKS__)
 #include <io.h>
 #else
 #include <unistd.h>
@@ -18,7 +18,11 @@ struct PictureImage {
     uint8_t buffer[512];
     int buffered, taken;   /* The bytes in it, and how many of them were used. */
     long place;            /* In the file, of the first byte behind them. */
+#ifdef __ELKS__
+    uint32_t *palette, *colors;
+#else
     uint32_t palette[256], *colors;
+#endif
     long data_end;
     int width, height, bits, planes, next_row, repeat, value, failed;
     uint16_t row_bytes;
@@ -79,6 +83,14 @@ PictureImage *picture_image_open(const char *path) {
           (picture->bits == 8 && (picture->planes == 1 || picture->planes == 3)))) goto broken;
     if ((uint32_t)picture->row_bytes * 8 < (uint32_t)picture->width * picture->bits) goto broken;
     if ((picture->data_end = (long)lseek(picture->file, 0, SEEK_END)) <= 128) goto broken;
+#ifdef __ELKS__
+    /* Keep the palette behind the row. Only 8-bit indexed PCX needs
+       256 colors. Mono and planar pictures use at most sixteen. */
+    picture->colors = memory_resize(NULL, ((size_t)picture->width +
+        (picture->bits == 8 && picture->planes == 1 ? 256 : 16)) * sizeof *picture->colors);
+    if (!picture->colors) goto broken;
+    picture->palette = picture->colors + picture->width;
+#endif
     for (entry = 0; entry < 16; ++entry)
         picture->palette[entry] = (uint32_t)header[16 + entry * 3] << 16 |
             (uint32_t)header[17 + entry * 3] << 8 | header[18 + entry * 3];
@@ -94,7 +106,9 @@ PictureImage *picture_image_open(const char *path) {
             picture->palette[entry] = (uint32_t)red << 16 | (uint32_t)green << 8 | (unsigned)blue;
         }
     }
+#ifndef __ELKS__
     picture->colors = memory_resize(NULL, (size_t)picture->width * sizeof *picture->colors);
+#endif
     if (!picture->colors || !go_to(picture, 128)) goto broken;
     /* Validate every encoded row before drawing, so a late error leaves the placeholder untouched. */
     if (!picture_image_row(picture, picture->height - 1)) goto broken;

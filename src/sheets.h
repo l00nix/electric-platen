@@ -78,7 +78,12 @@ typedef struct {
 } Sheet;
 
 /* What stays of sheets for paper when their memory is given back: where they start, in the scratch file. All 0 at first. */
-enum { MOST_POINTS = 1024, MOST_POINT_PAGES = 64, MOST_MARK_PAGES = 8 };
+#ifdef __ELKS__
+enum { MOST_POINTS = 24 }; /* Thin early to leave room for images on long documents. */
+#else
+enum { MOST_POINTS = 1024 };
+#endif
+enum { MOST_POINT_PAGES = 64, MOST_MARK_PAGES = 8 };
 typedef struct {
     int is_valid;          /* 1 if there is anything. */
     int is_useless;        /* 1 if working ahead leads to nothing until something changes. */

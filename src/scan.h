@@ -28,7 +28,7 @@ unsigned scan_ascii(const uint8_t *bytes, unsigned count);
    letter cannot wrap the 16-bit sum; accepted sums never exceed room. */
 uint32_t scan_widths(const uint8_t *bytes, const uint16_t *table, unsigned count, unsigned room);
 
-#ifdef __WATCOMC__
+#if defined(__WATCOMC__) && !defined(__ELKS__)
 /* ES:DI points at text; CX is bytes left; DX keeps the original count, then the result.
    Taking 20h away makes control bytes large too, so one compare is enough. */
 #pragma aux scan_ascii = \

@@ -13,7 +13,17 @@
 #include <unistd.h>
 
 enum { NAME_ROOM = 66, FIRST_KNOWN = 0, SPECIAL_BYTE = 3, SPECIAL_BIT = 0x40, NAMES_STYLE = 1, WHOLE_PARAGRAPH = 108 };
+
+/* Release any tracked desktop sheet versions. */
+void style_files_free(Editor *editor) {
+    while (editor->style_file_count) memory_free(editor->style_files[--editor->style_file_count].path);
+    memory_free(editor->style_files);
+    editor->style_files = NULL;
+    editor->style_file_room = 0;
+}
+
 static const char no_memory[] = "There isn't enough memory for that.";
+#ifndef __ELKS__ /* The console handles files beside the current document. */
 static const char long_name[] = "The style sheet name must fit in 65 bytes.";
 static const char no_sheet[] = "Attach a style sheet first.";
 static char message[NAME_ROOM + 100];   /* A problem with a name in it. */
@@ -133,12 +143,6 @@ static int find_file(const char *folder, const char *name, char *path) {
 
 /* ---- Files and their versions ---- */
 
-void style_files_free(Editor *editor) {
-    while (editor->style_file_count) memory_free(editor->style_files[--editor->style_file_count].path);
-    memory_free(editor->style_files);
-    editor->style_files = NULL;
-    editor->style_file_room = 0;
-}
 
 /* Notes a file and the sheet in it. Returns its number, or 0 without memory. */
 static unsigned add_file(Editor *editor, const char *path, unsigned sheet) {
@@ -279,6 +283,8 @@ void styles_drop_unused(Editor *editor, uint32_t *cursor) {
     if (!style_file_unsaved(editor, 0) && edit_last_attached(editor) && edit_undo(editor, cursor) == EDIT_DONE) editor->redo = NO_CHANGE;
 }
 
+#endif
+
 /* ---- Styles ---- */
 
 /* Copies a format's bytes into a room for 255. */
@@ -360,6 +366,7 @@ int style_next_free(const Editor *editor, int kind) {
     return -1;
 }
 
+#ifndef __ELKS__
 /* Puts a changed version of the attached sheet in its place, as an undo step. A format chosen for the next letter stays. */
 static const char *change_sheet(Editor *editor, uint32_t cursor, const Style *style, int code) {
     const int typing_format = editor->typing_format;
@@ -558,3 +565,4 @@ void styles_document_moved(Editor *editor, const char *old_path, const char *new
     memory_free(old_folder);
     memory_free(folder);
 }
+#endif

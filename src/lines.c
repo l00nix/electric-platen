@@ -26,7 +26,12 @@ enum { REMEMBERED_LINES = 24 };
 int (*lines_hidden_progress)(uint32_t place); /* No calls on the ordinary visible-text path. */
 int lines_hidden_cancelled;
 static LineBreaker *remembering; /* Only the Draft window may reuse these lines. */
-static TextLine remembered_lines[REMEMBERED_LINES]; /* Complete results, indexed by their start. */
+#ifdef __ELKS__
+/* Keep the Draft cache outside the 64 KiB shared by heap and stack. */
+static TextLine __far remembered_lines[REMEMBERED_LINES];
+#else
+static TextLine remembered_lines[REMEMBERED_LINES];
+#endif
 static unsigned remembered_count, remembered_next; /* Valid entries, and which one is replaced next. Forgotten when the text, the view or page numbers change. */
 
 /* Enables bounded reuse for the Draft window, forgetting all earlier results. */

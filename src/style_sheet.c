@@ -12,7 +12,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#ifdef __WATCOMC__
+#if defined(__WATCOMC__) && !defined(__ELKS__)
 #include <direct.h>
 #endif
 #ifndef O_BINARY
@@ -22,7 +22,6 @@
 enum { RECORD_SIZE = 32, MOST_STYLES = 1000, INPUT_BLOCK = 2048, SUMMARY_ROOM = 640, WARNINGS_ROOM = 2048 };
 static const char no_memory[] = "There isn't enough memory for the style sheet.";
 static const char cannot_write[] = "The file couldn't be written. The disk may be full or protected.";
-static const char unknown_style[] = "This style holds something Electric Platen doesn't know yet. It is kept as it is.";
 
 /* The header and summary are rebuilt from values; warnings name each unexplained feature once. */
 typedef struct {
@@ -403,6 +402,11 @@ int is_normal_sheet_name(const char *path) {
     return style_same_key(name, "normal.sty");
 }
 
+#ifndef __ELKS__
+/* The ELKS style list uses the saved key and remark. Leave the desktop
+   description strings out of the editor's 64 KiB data segment. */
+static const char unknown_style[] = "This style holds something Electric Platen doesn't know yet. It is kept as it is.";
+
 /* Appends text within the fixed description interface. */
 static void append_text(char *text, const char *more) {
     size_t used = strlen(text), length = strlen(more);
@@ -516,6 +520,8 @@ void style_description(const Style *style, char text[STYLE_TEXT_ROOM]) {
     }
     append_text(text, ".");
 }
+
+#endif
 
 /* Writes completely, or counts bytes during validation before any file is touched. */
 static void output_bytes(Output *output, const void *data, size_t length) {
@@ -696,6 +702,27 @@ failed:
     style_sheet_release(changed); return NULL;
 }
 
+#ifdef __ELKS__
+/* Only create new sheets on ELKS. Do not depend on replacement rename
+   or a second directory entry on a FAT disk. */
+int style_sheet_write(const StyleSheet *sheet, const char *path, const char **problem) {
+    Output output;
+    output.file = -1;
+    output.length = 0;
+    output.problem = NULL;
+    output_sheet(&output,sheet);
+    if (output.problem) { *problem = output.problem; return 0; }
+    output.file = open(path,O_WRONLY|O_CREAT|O_EXCL,0666);
+    if (output.file < 0) { *problem = cannot_write; return 0; }
+    output.length = 0;
+    output_sheet(&output,sheet);
+    if (close(output.file)) output.problem = cannot_write;
+    if (output.problem) unlink(path);
+    sync();
+    *problem = output.problem;
+    return !*problem;
+}
+#else
 /* Replaces the ending, considering DOS folder separators as well as host ones. */
 static void path_ending(char *path, const char *ending) {
     char *place, *dot = NULL, *name = path;
@@ -772,7 +799,7 @@ int style_sheet_write(const StyleSheet *sheet, const char *path, const char **pr
     if (output.problem) *problem = output.problem;
     else if (!backup_file(path, backup)) *problem = cannot_write;
     else {
-#ifdef __WATCOMC__
+#if defined(__WATCOMC__) && !defined(__ELKS__)
         /* DOS cannot rename onto an existing file. Keep it under a name for rollback. */
         struct stat status;
         int existed = stat(path, &status) == 0;
@@ -789,3 +816,4 @@ int style_sheet_write(const StyleSheet *sheet, const char *path, const char **pr
 finished:
     memory_free(temporary); memory_free(backup); return fine;
 }
+#endif

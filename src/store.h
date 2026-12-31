@@ -38,6 +38,7 @@ int store_read(int file, uint32_t place, void *bytes, size_t length);
    Returns the place, or NO_ROOM if the disk is full. */
 #define NO_ROOM 0xFFFFFFFFul
 uint32_t store_add(const void *bytes, size_t length);
+extern const uint8_t store_zeros[STORE_PAGE];
 /* What is added after this lies side by side, as long as no room is reserved and no new page is taken. */
 void store_add_together(void);
 uint32_t store_reserve(uint32_t length); /* Room side by side, to be written later. */

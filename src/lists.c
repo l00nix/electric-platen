@@ -12,6 +12,29 @@
 
 /* ---- Printed page numbers ---- */
 
+#ifdef __ELKS__
+/* ELKS has the page engine resident. Keep just one entry reader and
+   resolve each page as we reach it, without a second pass over the marks. */
+typedef struct {
+    Sheets *sheets;
+    EntryWalk walk;
+} PrintedPages;
+
+/* Start at the first mark in the main document. */
+static void begin_printed(PrintedPages *printed, Sheets *sheets, const Document *document, int kind) {
+    printed->sheets = sheets;
+    walk_entries(&printed->walk, document, kind);
+}
+
+/* Keep page numbers in the same units and styles as a PDF export. */
+static int next_printed(PrintedPages *printed, NewText *text, Entry *entry, uint32_t *number, uint8_t *style) {
+    uint16_t page;
+    if (list_cancelled() || !next_entry(&printed->walk, text, entry)) return 0;
+    sheets_find_numbers(printed->sheets, &entry->place, &page, style, 1);
+    *number = page;
+    return !sheets_failed(printed->sheets);
+}
+#else
 /* As in the C++ version the numbers are those of the printed sheets, whatever view is on the screen. They are asked for
    some entries ahead: on DOS the sheets are laid out by a part of the program that is loaded in this one's place. */
 enum { MOST_AHEAD = 32 };
@@ -47,6 +70,8 @@ static int next_printed(PrintedPages *printed, NewText *text, Entry *entry, uint
     printed->walk.place = printed->places[printed->next++];
     return next_entry(&printed->walk, text, entry);
 }
+
+#endif
 
 /* Writes a page number in one of Word's styles: 1, I, i, A or a. There must be room for 20 letters. */
 static void put_page_number(char *text, uint32_t number, unsigned style) {
@@ -99,7 +124,7 @@ static void store_last_piece(ListMaker *list) {
 }
 
 /* Makes a piece of the text since the last one. */
-static void end_piece(ListMaker *list, int letters, int paragraphs) {
+static void end_piece(ListMaker *list, unsigned letters, unsigned paragraphs) {
     const uint32_t length = list->text.length - list->line_start;
     Piece *last = &list->last;
     if (last->length && last->letters == letters && last->paragraphs == paragraphs) last->length += length;
@@ -454,6 +479,9 @@ static int make_lines(ListMaker *list, const Editor *editor, int kind, const Lis
     if (kind == LIST_INDEX) make_index(list); else make_contents(list);
     add_marker(list, 1, target->has_mark);
     store_last_piece(list);
+#ifdef __ELKS__
+    if (list_cancelled()) list->has_failed = 1;
+#endif
     return text_finish(&list->text) && !list->has_failed && move_pieces(list);
 }
 
@@ -542,7 +570,12 @@ int make_list(Editor *editor, uint32_t *cursor, int kind, const ListLook *look) 
     if (result == EDIT_DONE) target.width = text_width(&editor->document, target.from);
     if (result == EDIT_DONE) {
         follow_change(editor, NULL, &all_from, &all_behind);
+#ifdef __ELKS__
+        /* Resolve page references at the same widths as the native PDF. */
+        sheets = sheets_begin_paper(&editor->document,1);
+#else
         sheets = sheets_begin(&editor->document);
+#endif
         if (!sheets) result = EDIT_NO_ROOM;
     }
     /* The list itself can move the pages it names, so it is made again until nothing changes. */

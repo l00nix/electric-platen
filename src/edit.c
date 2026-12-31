@@ -111,8 +111,8 @@ static int write_piece(void *context, const Piece *piece) { return cut_by_style(
 
 /* Room for a list. Small ones share pages. */
 static uint32_t list_room(uint32_t bytes) {
-    static const uint8_t zeros[sizeof(Piece) * MOST_MERGED] = {0};
-    return bytes <= sizeof zeros ? store_add(zeros, (size_t)bytes) : store_reserve(bytes);
+    return bytes <= sizeof(Piece) * MOST_MERGED && bytes <= STORE_PAGE ?
+        store_add(store_zeros, (size_t)bytes) : store_reserve(bytes);
 }
 
 /* Stores the pieces between two places, with changed formats if `changes` is set. A style that is applied replaces the

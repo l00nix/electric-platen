@@ -12,7 +12,13 @@
 
 enum { TWIPS_PER_COLUMN = 144, TWIPS_PER_ROW = 240 };
 enum { FIRST_ROW = -32767 };       /* A FlowPlace that starts with its line's first row, whichever that is. */
+#ifdef __ELKS__
+/* Keep the current page and a smaller hash of lines. Evicted results are
+   recomputed from the piece table. */
+enum { SHEETS_KEPT = 1, LINES_KEPT = 32, MOST_FRAMES = 16, MOST_WIDTH = 10000 };
+#else
 enum { SHEETS_KEPT = 3, LINES_KEPT = 256, MOST_FRAMES = 16, MOST_WIDTH = 10000 };
+#endif
 enum { MOST_COLUMNS = 32000, MOST_FRAME_ROWS = 2000, MOST_PAGE_ROWS = 600 };
 #define NOWHERE 0xFFFFFFFFul       /* Behind the document's last line. */
 
@@ -77,6 +83,9 @@ struct Sheets {
     SheetSection section;          /* The one looked up last. */
     int has_section;
     Sheet kept[SHEETS_KEPT];
+#ifdef __ELKS__
+    uint32_t kept_start;           /* First document place of the one retained sheet. */
+#endif
 };
 
 /* The document that is laid out. */
@@ -1309,6 +1318,9 @@ static Sheet *new_sheet(Sheets *sheets, unsigned index, SheetPoint point) {
     sheet->is_known = 1;
     sheet->used = ++sheets->clock;
     sheets->composed = sheet;
+#ifdef __ELKS__
+    sheets->kept_start = point.first.start;
+#endif
     compose_sheet(sheets, sheet, index, point);
     sheets->composed = NULL;
     if (sheets->is_stopped) sheet->is_known = 0;
@@ -1525,6 +1537,13 @@ static const SheetPiece *find_piece(const Sheet *sheet, uint32_t place) {
 
 const Sheet *sheet_with(Sheets *sheets, uint32_t place, const SheetPiece **piece) {
     unsigned index = known_before(sheets, place, 0);
+#ifdef __ELKS__
+    /* Consecutive index entries often share a page. Keep the nearer
+       starting point instead of recomposing from a sparse checkpoint. */
+    const Sheet *held = &sheets->kept[0];
+    if (held->is_known && held->index > index && held->index < sheets->known &&
+        sheets->kept_start <= place) index = held->index;
+#endif
     const Sheet *sheet = sheet_get(sheets, index);
     while (sheet && sheet->after.first.start <= place) {
         const Sheet *next = sheet_get(sheets, ++index);
@@ -1859,6 +1878,9 @@ static void move_places(Sheets *sheets, uint32_t from, uint32_t added) {
         if (!sheet->is_known) continue;
         sheet->section.from = moved_place(sheet->section.from, from, added);
         sheet->section.until = moved_place(sheet->section.until, from, added);
+#ifdef __ELKS__
+        sheets->kept_start = moved_place(sheets->kept_start, from, added);
+#endif
         sheet->after.first.start = moved_place(sheet->after.first.start, from, added);
         sheet->after.seen = moved_place(sheet->after.seen, from, added);
         sheet->narrow_from = moved_place(sheet->narrow_from, from, added);
@@ -2083,6 +2105,7 @@ void sheets_keep(Sheets *sheets, KeptSheets *kept) {
     kept->is_valid = 1;
 }
 
+#ifndef __ELKS__
 /* Lays out one sheet after another, until all are known or a key waits. */
 static void settle_ahead(Sheets *sheets, int (*must_stop)(void)) {
     sheets->must_stop = must_stop;
@@ -2117,3 +2140,4 @@ void sheets_work_ahead(const Document *document, KeptSheets *kept, int (*must_st
     }
     printer_use_widths(was_active);
 }
+#endif

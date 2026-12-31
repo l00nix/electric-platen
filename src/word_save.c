@@ -16,7 +16,7 @@
 #include <unistd.h>
 
 #ifdef __ELKS__
-#include <sys/mount.h>
+#include "paths.h"
 #define remove unlink
 #define fsync(fd) (sync(), 0)
 #elif defined(__WATCOMC__)
@@ -702,6 +702,96 @@ static void write_file(Writer *writer) {
 
 /* ---- The file on disk ---- */
 
+#ifdef __ELKS__
+static int open_beside(const char *path, char *name, int mode);
+
+/* Copy exactly the stated length to a fresh FAT entry. Reuse the writer's
+   buffer after flushing it. Never truncate a file backing pieces or undo. */
+static int fat_copy(const char *from, const char *to, long left, uint8_t *buf) {
+    int in = open(from, O_RDONLY), out, ok = 0;
+    if (in < 0) return 0;
+    out = open(to, O_CREAT | O_EXCL | O_WRONLY, 0666);
+    if (out >= 0) {
+        while (left > 0) {
+            int want = left > 1024 ? 1024 : (int)left;
+            if (read(in, buf, want) != want || write(out, buf, want) != want) break;
+            left -= want;
+        }
+        ok = close(out) == 0 && !left;
+        if (!ok) unlink(to);
+        sync();
+    }
+    close(in);
+    return ok;
+}
+
+/* ELKS counts free space by reading every cluster, even on a large
+   FAT32 volume. Allocate the exact space needed instead. Use sequential
+   writes so an out-of-space failure still leaves a valid short file. */
+static int reserve_copy(const char *path, char *name, long length, uint8_t *buf) {
+    int out = open_beside(path,name,0600);
+    if (out < 0) return 0;
+    memset(buf,0,1024);
+    while (length > 0) {
+        int want = length > 1024 ? 1024 : (int)length;
+        if (write(out,buf,want) != want) break;
+        length -= want;
+    }
+    if (!close(out) && !length) {
+        /* Let pending data writes finish before another directory scan.
+           Nested writeback during FAT lookup can overflow the ELKS
+           kernel stack on both floppy and hard-disk volumes. */
+        sync();
+        return 1;
+    }
+    unlink(name);
+    return 0;
+}
+
+/* ELKS rename uses hard links. On FAT the original remains in place until
+   the replacement and a complete backup are on disk. An unlinked file is
+   still readable by existing handles, including the editor's piece table. */
+static const char *fat_replace(Writer *writer, const char *path, const char *name,
+                               char *backup, const struct stat *old, int sector) {
+    struct stat previous;
+    char *end, *reserve = (char *)writer->bytes+1024, *extra = reserve+512;
+    int exists, ready = 1;
+    strcpy(backup, path);
+    end = strrchr(backup, '/');
+    end = strchr(end ? end + 1 : backup, '.');
+    if (!end) end = backup + strlen(backup);
+    strcpy(end, !strcmp(end, ".bak") ? ".bk1" : ".bak");
+    /* Check the backup before dirtying any more FAT sectors. Reuse the
+       input metadata and byte count. Repeated directory walks during
+       async writeback can exhaust the kernel stack on ELKS 0.9.2. */
+    exists = !lstat(backup, &previous);
+    if (exists) {
+        if (!S_ISREG(previous.st_mode) || previous.st_ino == old->st_ino ||
+            !(previous.st_mode & 0222)) return cannot_write;
+    } else if (errno != ENOENT) return cannot_write;
+    /* An open original can keep its slot and clusters after unlink.
+       Hold room for the entire new file until the backup is complete. */
+    if (!reserve_copy(path,reserve,writer->written,writer->bytes)) return cannot_write;
+    if (exists) {
+        /* A partial last sector already belongs to the backup. ELKS
+           reports sector size, so on a multi-sector cluster count only
+           this known slack and leave any additional padding alone. */
+        long growth = old->st_size - previous.st_size;
+        unsigned slack = (0U - (unsigned)previous.st_size) & (sector-1);
+        if (growth > slack)
+            ready = reserve_copy(path,extra,growth-slack,writer->bytes) && !unlink(extra);
+        if (ready) ready = !unlink(backup);
+    }
+    if (ready) ready = fat_copy(path, backup, old->st_size, writer->bytes);
+    if (unlink(reserve) || !ready) return cannot_write;
+    if (unlink(path)) return cannot_write;
+    if (fat_copy(name, path, writer->written, writer->bytes)) return NULL;
+    if (!fat_copy(backup, path, old->st_size, writer->bytes))
+        return "Save failed. Recover the original from .bak (.bk1 for a .bak file).";
+    return cannot_write;
+}
+#endif
+
 /* Opens a new file with an unused short name in the folder of `path`; its name goes into `name`. */
 static int open_beside(const char *path, char *name, int mode) {
     size_t folder = strlen(path);
@@ -710,7 +800,11 @@ static int open_beside(const char *path, char *name, int mode) {
     while (folder && path[folder - 1] != '/' && path[folder - 1] != '\\' && path[folder - 1] != ':') --folder;
     memcpy(name, path, folder);
     for (number = 0; number < 1000; ++number) {
+#ifdef __ELKS__
+        memcpy(name + folder, "epsav000.tmp", 13);
+#else
         memcpy(name + folder, "EPSAV000.TMP", 13);
+#endif
         for (rest = number, digit = 0; digit < 3; ++digit, rest /= 10) name[folder + 7 - digit] = (char)('0' + rest % 10);
         file = open(name, O_WRONLY | O_CREAT | O_EXCL | O_BINARY, mode);
         if (file >= 0 || errno != EEXIST) return file;
@@ -718,6 +812,7 @@ static int open_beside(const char *path, char *name, int mode) {
     return -1;
 }
 
+#ifndef __ELKS__
 /* Who may read and write the new file: the same people as the old one. DOS has no such thing,
    and stat() there would add 25 KB of library to the program. */
 static int file_mode(const char *path) {
@@ -730,32 +825,58 @@ static int file_mode(const char *path) {
 #endif
 }
 
+#endif
+
 /* Writes the new file and puts it in the place of the old one. */
 static const char *save(Writer *writer, const char *path, char *name, char *backup, int keep_old) {
     int old_exists;
+#ifdef __ELKS__
+    int fat_sector;
+    struct stat info;
+#endif
     const char *loss = writer->document->cannot_save;
     if (loss && (!writer->document->text_form || writer->document->text_form & TEXT_LOST_LETTERS)) return loss;
+#ifdef __ELKS__
+    {
+        const char *issue;
+        /* Long undo histories can dirty the scratch file immediately
+           before a save. Drain it before the first FAT directory walk. */
+        sync();
+        issue = output_path(path,&fat_sector);
+        if (issue) return issue;
+        /* One lookup also checks the file type and FAT read-only flag.
+           Avoid access() on FAT: with async floppy I/O that extra name
+           lookup can overflow the ELKS 0.9.2 kernel stack. */
+        old_exists = !lstat(path,&info);
+        if (!old_exists && errno != ENOENT) return cannot_write;
+        if (old_exists && (!S_ISREG(info.st_mode) ||
+            (fat_sector ? !(info.st_mode & 0222) : access(path,W_OK) != 0)))
+            return "The file is protected against writing.";
+    }
+    /* A new FAT file needs no second copy. Remove it on any write error. */
+    if (!keep_old && old_exists) return "Choose a new output name.";
+    if ((fat_sector || !keep_old) && !old_exists) {
+        strcpy(name, path);
+        writer->file = open(name, O_WRONLY | O_CREAT | O_EXCL, 0666);
+    } else writer->file = open_beside(path, name, old_exists ? info.st_mode & 0777 : 0666);
+#else
     old_exists = access(path, F_OK) == 0;
     if (old_exists && access(path, W_OK) != 0) return "The file is protected against writing.";
     writer->file = open_beside(path, name, file_mode(path));
-    if (writer->file < 0) return cannot_write;
-#ifdef __ELKS__
-    /* ELKS rename needs a hard link. Check before moving any old backup. */
-    {
-        struct stat st;
-        struct statfs fs;
-        if (fstat(writer->file, &st) || ustatfs(st.st_dev, &fs, UF_NOFREESPACE) < 0 || fs.f_type != FST_MINIX) {
-            close(writer->file);
-            unlink(name);
-            return "Save needs a MINIX filesystem on ELKS.";
-        }
-    }
 #endif
+    if (writer->file < 0) return cannot_write;
     format_damage(); /* Damage seen earlier may have been in another document. */
     write_file(writer);
     if (format_damage()) writer->problem = "Some of the formatting in the file is damaged.";
     if (store_failed()) fail(writer, cannot_write);
     if (close(writer->file) != 0) fail(writer, cannot_write);
+#ifdef __ELKS__
+    if (fat_sector || !keep_old) {
+        if (old_exists && !writer->problem) writer->problem = fat_replace(writer, path, name, backup, &info, fat_sector);
+        if (old_exists || writer->problem) unlink(name);
+        return writer->problem;
+    }
+#endif
     if (!writer->problem && keep_old && old_exists) {
         char *extension = NULL, *place;
         strcpy(backup, path);

@@ -17,7 +17,13 @@ typedef struct {
     uint8_t kind, is_used;
 } Answer;
 enum { ANSWERS = 128 };
-static Answer answers[ANSWERS];
+#ifdef __ELKS__
+/* Keep the lookup cache outside the 64 KiB shared by the heap and stack. */
+typedef Answer __far CachedAnswer;
+#else
+typedef Answer CachedAnswer;
+#endif
+static CachedAnswer answers[ANSWERS];
 static unsigned closings; /* How often they were forgotten. */
 
 unsigned styles_closings(void) { return closings; }
@@ -45,7 +51,11 @@ void styles_close(void) {
     memory_free(sheets);
     sheets = NULL;
     sheet_room = 0;
+#ifdef __ELKS__
+    fmemset(answers, 0, sizeof answers);
+#else
     memset(answers, 0, sizeof answers);
+#endif
     ++closings;
 }
 
@@ -130,7 +140,7 @@ static unsigned find_shown(int kind, const StyleSheet *sheet, unsigned format) {
 /* Looks an answer up, or works it out and remembers it. */
 static unsigned shown_format(int kind, unsigned sheet, unsigned format) {
     const StyleSheet *styles = styles_sheet(sheet);
-    Answer *answer = &answers[(format * 4 + (unsigned)kind + sheet * 7) % ANSWERS];
+    CachedAnswer *answer = &answers[(format * 4 + (unsigned)kind + sheet * 7) % ANSWERS];
     if (!styles) return kind == LETTERS_OF_PARAGRAPH ? 0 : format;
     if (!answer->is_used || answer->kind != kind || answer->sheet != sheet || answer->format != format) {
         answer->shown = (uint16_t)find_shown(kind, styles, format);

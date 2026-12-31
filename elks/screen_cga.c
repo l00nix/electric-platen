@@ -8,14 +8,9 @@ typedef volatile unsigned char __far *Video;
 static unsigned previous_mode;
 
 /* Preserve the C environment across a video BIOS call. */
-static unsigned video(unsigned ax) {
-    __asm__ volatile (
-        "push %%ds\n\tpush %%es\n\tpush %%bp\n\tpush %%si\n\tpush %%di\n\t"
-        "int $0x10\n\t"
-        "pop %%di\n\tpop %%si\n\tpop %%bp\n\tpop %%es\n\tpop %%ds"
-        : "+a"(ax) : : "bx", "cx", "dx", "cc", "memory");
-    return ax & 0x7f;
-}
+static unsigned video(unsigned ax);
+#pragma aux video = "push bp" "push ds" "push es" "int 10h" "pop es" "pop ds" "pop bp" "and ax,7fh" \
+    parm [ax] value [ax] modify [bx cx dx si di];
 
 /* Restore the BIOS text mode before handing display memory back to ELKS. */
 void cga_close(void) {
@@ -23,12 +18,18 @@ void cga_close(void) {
     ioctl(0, DCREL_GRAPH, (void *)0);
 }
 
-/* Never change the local screen for a serial or remote terminal. */
-int cga_open(void) {
+/* ELKS console minors start at tty1. Pseudo-terminals start at 8 and
+   serial ports at 64. Return the console number, or zero for remote I/O. */
+int pc_console(void) {
     struct stat console, in, out;
     if (stat("/dev/tty1", &console) || fstat(0, &in) || fstat(1, &out) ||
-        in.st_rdev != console.st_rdev || out.st_rdev != console.st_rdev ||
-        ioctl(0, DCGET_GRAPH, (void *)0) != 0) return 0;
+        in.st_rdev != out.st_rdev || (unsigned)(in.st_rdev-console.st_rdev) >= 8) return 0;
+    return 1 + in.st_rdev-console.st_rdev;
+}
+
+/* Never change the local screen for a serial or remote terminal. */
+int cga_open(void) {
+    if (pc_console() != 1 || ioctl(0, DCGET_GRAPH, (void *)0) != 0) return 0;
     previous_mode = video(0x0f00);
     if (previous_mode != 2 && previous_mode != 3) {
         ioctl(0, DCREL_GRAPH, (void *)0);
@@ -41,7 +42,7 @@ int cga_open(void) {
 }
 
 /* Original five-dot ASCII forms, one number per scanline. */
-static const unsigned char font[95][7] = {
+static const unsigned char __far cga_font[95][7] = {
     { 0, 0, 0, 0, 0, 0, 0}, /* space */
     { 4, 4, 4, 4, 4, 0, 4}, /* ! */
     {10,10,10, 0, 0, 0, 0}, /* " */
@@ -139,6 +140,205 @@ static const unsigned char font[95][7] = {
     { 0, 0, 9,22, 0, 0, 0}
 };
 
+/* Original Latin-1 forms on the same five by seven grid as ASCII.
+   The editor and the enlarged page preview use the same outlines. */
+static const unsigned char __far latin[96][7] = {
+    { 0, 0, 0, 0, 0, 0, 0}, /* U+00A0 */
+    { 4, 0, 4, 4, 4, 4, 4},
+    { 4,14,21,20,21,14, 4},
+    { 6, 9, 8,30, 8, 8,31},
+    { 0,17,14,10,14,17, 0},
+    {17,10, 4,14, 4,14, 4},
+    { 4, 4, 4, 0, 4, 4, 4},
+    { 7, 8,14,17,14, 2,28},
+    {10, 0, 0, 0, 0, 0, 0}, /* U+00A8 */
+    {14,17,21,25,21,17,14},
+    {14, 2,14,14, 0,14, 0},
+    { 0, 5,10,20,10, 5, 0},
+    { 0, 0, 0,31, 1, 1, 0},
+    { 0, 0, 0,14, 0, 0, 0},
+    {14,17,29,25,21,17,14},
+    {31, 0, 0, 0, 0, 0, 0},
+    { 4,10, 4, 0, 0, 0, 0}, /* U+00B0 */
+    { 0, 4,14, 4, 0,14, 0},
+    {12, 2, 4, 8,14, 0, 0},
+    {12, 2, 4, 2,12, 0, 0},
+    { 2, 4, 0, 0, 0, 0, 0},
+    { 0, 0,17,17,17,30,16},
+    {15,29,29,13, 5, 5, 5},
+    { 0, 0, 0, 4, 0, 0, 0},
+    { 0, 0, 0, 0, 0, 2, 4}, /* U+00B8 */
+    { 4,12, 4, 4,14, 0, 0},
+    { 4,10,10, 4, 0,14, 0},
+    { 0,20,10, 5,10,20, 0},
+    {17,18,20,10,22,15, 2},
+    {17,18,20,10,21, 2, 7},
+    {25,10,20,26, 6,15, 2},
+    { 4, 0, 4, 8,16,17,14},
+    { 8, 4,14,17,31,17,17}, /* U+00C0 */
+    { 2, 4,14,17,31,17,17},
+    { 4,10,14,17,31,17,17},
+    { 9,22,14,17,31,17,17},
+    {10, 0,14,17,31,17,17},
+    { 4,10, 4,10,17,31,17},
+    {15,20,20,23,28,20,23},
+    {14,17,16,16,17,14, 4},
+    { 8, 4,31,16,30,16,31}, /* U+00C8 */
+    { 2, 4,31,16,30,16,31},
+    { 4,10,31,16,30,16,31},
+    {10, 0,31,16,30,16,31},
+    { 8, 4,14, 4, 4, 4,14},
+    { 2, 4,14, 4, 4, 4,14},
+    { 4,10,14, 4, 4, 4,14},
+    {10, 0,14, 4, 4, 4,14},
+    {30, 9, 9,29, 9, 9,30}, /* U+00D0 */
+    { 9,22,17,25,21,19,17},
+    { 8, 4,14,17,17,17,14},
+    { 2, 4,14,17,17,17,14},
+    { 4,10,14,17,17,17,14},
+    { 9,22,14,17,17,17,14},
+    {10, 0,14,17,17,17,14},
+    { 0,17,10, 4,10,17, 0},
+    {15,17,19,21,25,17,30}, /* U+00D8 */
+    { 8, 4,17,17,17,17,14},
+    { 2, 4,17,17,17,17,14},
+    { 4,10,17,17,17,17,14},
+    {10, 0,17,17,17,17,14},
+    { 2, 4,17,10, 4, 4, 4},
+    {16,30,17,17,30,16,16},
+    {12,18,18,28,18,17,22},
+    { 8, 4,14, 1,15,17,15}, /* U+00E0 */
+    { 2, 4,14, 1,15,17,15},
+    { 4,10,14, 1,15,17,15},
+    { 9,22,14, 1,15,17,15},
+    {10, 0,14, 1,15,17,15},
+    { 4,10, 4,15,17,17,15},
+    { 0, 0,26, 5,15,20,15},
+    { 0, 0,14,16,16,14, 4},
+    { 8, 4,14,17,31,16,14}, /* U+00E8 */
+    { 2, 4,14,17,31,16,14},
+    { 4,10,14,17,31,16,14},
+    {10, 0,14,17,31,16,14},
+    { 8, 4,12, 4, 4, 4,14},
+    { 2, 4,12, 4, 4, 4,14},
+    { 4,10,12, 4, 4, 4,14},
+    {10, 0,12, 4, 4, 4,14},
+    {10, 4,10, 1,15,17,14}, /* U+00F0 */
+    { 9,22, 0,22,25,17,17},
+    { 8, 4,14,17,17,17,14},
+    { 2, 4,14,17,17,17,14},
+    { 4,10,14,17,17,17,14},
+    { 9,22,14,17,17,17,14},
+    {10, 0,14,17,17,17,14},
+    { 0, 4, 0,31, 0, 4, 0},
+    { 0, 0,15,19,21,25,30}, /* U+00F8 */
+    { 8, 4,17,17,17,19,13},
+    { 2, 4,17,17,17,19,13},
+    { 4,10,17,17,17,19,13},
+    {10, 0,17,17,17,19,13},
+    { 2, 4,17,17,15, 1,14},
+    {16,16,30,17,30,16,16},
+    {10, 0,17,17,15, 1,14},
+};
+
+/* The remaining PC symbols, including box corners. Keep only one
+   outline per character shared by pages 437 and 850. */
+static const struct { unsigned code; unsigned char bits[7]; } __far symbols[] = {
+    {0x0131,{ 0, 0,12, 4, 4, 4,14}},
+    {0x0192,{ 3, 4, 4,14, 4, 4,24}},
+    {0x0393,{31,17,16,16,16,16,16}},
+    {0x0398,{14,17,17,31,17,17,14}},
+    {0x03a3,{31,16, 8, 4, 8,16,31}},
+    {0x03a6,{ 4,14,21,21,21,14, 4}},
+    {0x03a9,{14,17,17,17,10,10,27}},
+    {0x03b1,{ 0, 0,13,18,18,18,13}},
+    {0x03b4,{12,18, 8,14,17,17,14}},
+    {0x03b5,{ 0, 0,15,16,12,16,15}},
+    {0x03c0,{ 0, 0,31,10,10,10, 9}},
+    {0x03c3,{ 0, 0,15,18,18,18,12}},
+    {0x03c4,{ 0, 0,31, 4, 4, 4, 3}},
+    {0x03c6,{ 0, 4,14,21,21,14, 4}},
+    {0x2017,{ 0, 0, 0, 0,31, 0,31}},
+    {0x207f,{ 0,12,10,10, 0, 0, 0}},
+    {0x20a7,{24,20,24,23,18,19, 0}},
+    {0x2219,{ 0, 0, 0, 4, 0, 0, 0}},
+    {0x221a,{ 1, 1, 2, 2,20,12, 4}},
+    {0x221e,{ 0, 0,10,21,21,10, 0}},
+    {0x2229,{ 0, 0,14,17,17,17,17}},
+    {0x2248,{ 0, 0, 9,22, 9,22, 0}},
+    {0x2261,{ 0,31, 0,31, 0,31, 0}},
+    {0x2264,{ 2, 4, 8, 4, 2, 0,14}},
+    {0x2265,{ 8, 4, 2, 4, 8, 0,14}},
+    {0x2310,{ 0, 0, 0,31,16,16, 0}},
+    {0x2320,{ 3, 4, 4, 4, 4, 4, 4}},
+    {0x2321,{ 4, 4, 4, 4, 4, 4,24}},
+    {0x2500,{ 0, 0, 0,31, 0, 0, 0}},
+    {0x2502,{ 4, 4, 4, 4, 4, 4, 4}},
+    {0x250c,{ 0, 0, 0, 7, 4, 4, 4}},
+    {0x2510,{ 0, 0, 0,28, 4, 4, 4}},
+    {0x2514,{ 4, 4, 4, 7, 0, 0, 0}},
+    {0x2518,{ 4, 4, 4,28, 0, 0, 0}},
+    {0x251c,{ 4, 4, 4, 7, 4, 4, 4}},
+    {0x2524,{ 4, 4, 4,28, 4, 4, 4}},
+    {0x252c,{ 0, 0, 0,31, 4, 4, 4}},
+    {0x2534,{ 4, 4, 4,31, 0, 0, 0}},
+    {0x253c,{ 4, 4, 4,31, 4, 4, 4}},
+    {0x2550,{ 0, 0,31, 0,31, 0, 0}},
+    {0x2551,{10,10,10,10,10,10,10}},
+    {0x2552,{ 0, 0, 7, 4, 7, 4, 4}},
+    {0x2553,{ 0, 0, 0,15,10,10,10}},
+    {0x2554,{ 0, 0, 7,10,15,10,10}},
+    {0x2555,{ 0, 0,28, 4,28, 4, 4}},
+    {0x2556,{ 0, 0, 0,30,10,10,10}},
+    {0x2557,{ 0, 0,28,10,30,10,10}},
+    {0x2558,{ 4, 4, 7, 4, 7, 0, 0}},
+    {0x2559,{10,10,10,15, 0, 0, 0}},
+    {0x255a,{10,10,15,10, 7, 0, 0}},
+    {0x255b,{ 4, 4,28, 4,28, 0, 0}},
+    {0x255c,{10,10,10,30, 0, 0, 0}},
+    {0x255d,{10,10,30,10,28, 0, 0}},
+    {0x255e,{ 4, 4, 7, 4, 7, 4, 4}},
+    {0x255f,{10,10,10,15,10,10,10}},
+    {0x2560,{10,10,15,10,15,10,10}},
+    {0x2561,{ 4, 4,28, 4,28, 4, 4}},
+    {0x2562,{10,10,10,30,10,10,10}},
+    {0x2563,{10,10,30,10,30,10,10}},
+    {0x2564,{ 0, 0,31, 4,31, 4, 4}},
+    {0x2565,{ 0, 0, 0,31,10,10,10}},
+    {0x2566,{ 0, 0,31,10,31,10,10}},
+    {0x2567,{ 4, 4,31, 4,31, 0, 0}},
+    {0x2568,{10,10,10,31, 0, 0, 0}},
+    {0x2569,{10,10,31,10,31, 0, 0}},
+    {0x256a,{ 4, 4,31, 4,31, 4, 4}},
+    {0x256b,{10,10,10,31,10,10,10}},
+    {0x256c,{10,10,31,10,31,10,10}},
+    {0x2580,{31,31,31,31, 0, 0, 0}},
+    {0x2584,{ 0, 0, 0,31,31,31,31}},
+    {0x2588,{31,31,31,31,31,31,31}},
+    {0x258c,{28,28,28,28,28,28,28}},
+    {0x2590,{ 7, 7, 7, 7, 7, 7, 7}},
+    {0x2591,{17, 0, 4, 0,17, 0, 4}},
+    {0x2592,{21,10,21,10,21,10,21}},
+    {0x2593,{27,31,14,31,27,31,14}},
+    {0x25a0,{ 0,31,31,31,31,31, 0}},
+};
+
+/* The preview already has Unicode. Draft converts the DOC byte first. */
+const unsigned char __far *cga_shape(unsigned ch) {
+    if (ch >= 32 && ch <= 126) return cga_font[ch-32];
+    if (ch >= 160 && ch <= 255) return latin[ch-160];
+    {
+        int lo = 0, hi = sizeof symbols / sizeof *symbols;
+        while (lo < hi) {
+            int mid = (lo+hi)/2;
+            if (symbols[mid].code == ch) return symbols[mid].bits;
+            if (symbols[mid].code > ch) hi = mid;
+            else lo = mid+1;
+        }
+    }
+    return cga_font['?'-32];
+}
+
 /* CGA alternates even and odd scanlines between two 8 KiB banks. */
 static Video cell(int x, int y) {
     int extra = y < FIRST ? 0 : y <= CGA_LAST ? y-FIRST : CGA_LAST-FIRST+1;
@@ -147,8 +347,8 @@ static Video cell(int x, int y) {
 
 /* Each cell takes one byte per scanline. The body has a dedicated
  * underline with one blank scanline on either side. */
-void cga_draw(int x, int y, unsigned char ch, int attr) {
-    const unsigned char *glyph = font[(ch >= 32 && ch <= 126 ? ch : '?')-32];
+void cga_draw(int x, int y, unsigned ch, int attr) {
+    const unsigned char __far *glyph = cga_shape(ch);
     Video dest = cell(x,y);
     unsigned char mask;
     int i;
@@ -161,14 +361,15 @@ void cga_draw(int x, int y, unsigned char ch, int attr) {
             else if (i >= 5) bits <<= 1;
         }
         if (attr & BRIGHT) bits |= bits >> 1;
+        if (i == 3 && (attr & STRIKETHROUGH)) bits = 255;
         *dest = bits ^ mask;
         dest += (i & 1) ? 80-8192 : 8192;
     }
-    *dest = mask;
+    *dest = (attr & DOUBLE_LINE ? 255 : 0) ^ mask;
     if (y >= FIRST && y <= CGA_LAST) {
         dest += 80-8192;
         *dest = (attr & UNDER ? 255 : 0) ^ mask;
-        dest[8192] = mask;
+        dest[8192] = (attr & DOUBLE_LINE ? 255 : 0) ^ mask;
     }
 }
 
@@ -179,6 +380,18 @@ void cga_cursor(int x, int y) {
     for (i = 0; i < 4; ++i) {
         *dest ^= 0x80;
         dest[8192] ^= 0x80;
+        dest += 80;
+    }
+}
+
+/* Toggle a contrasting arrow without saving a rectangle of video memory. */
+void cga_pointer(int x, int y) {
+    Video dest = cell(x,y);
+    static const unsigned char arrow[8] = {128,192,224,240,248,224,176,24};
+    int i;
+    for (i=0; i<8; i+=2) {
+        *dest ^= arrow[i];
+        dest[8192] ^= arrow[i+1];
         dest += 80;
     }
 }

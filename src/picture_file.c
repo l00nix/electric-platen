@@ -95,6 +95,7 @@ int picture_read(PictureFile *picture, const char *path) {
     return result;
 }
 
+#ifndef __ELKS__
 /* Compare path letters according to the host's filename rules. */
 static unsigned path_letter(unsigned letter) {
 #ifdef __WATCOMC__
@@ -172,3 +173,4 @@ int picture_find(const char *name, const char *document, char *path, size_t room
     folder_read(*path ? path : ".", take_picture, &search);
     return search.is_found;
 }
+#endif

@@ -29,6 +29,9 @@ typedef struct {
     int capitals;   /* Index only: main entries begin with a capital. */
     int at_end;     /* A new list goes to the end of the text, else to the cursor. */
 } ListLook;
+#ifdef __ELKS__
+int list_cancelled(void); /* Check for an interrupt between marked entries. */
+#endif
 /* Makes a list, or renews the one made earlier. One undo step. */
 int make_list(Editor *editor, uint32_t *cursor, int kind, const ListLook *look);
 #endif
