@@ -1,6 +1,6 @@
 # Electric Platen for ELKS
 
-This branch ports [ZeroBaud's Electric Platen](https://github.com/ZeroBaud/electric-platen) 0.6.4 to a native 8086 ELKS process. It runs directly on an 80×25 ANSI console. It needs neither DOS nor a window server.
+This branch ports [ZeroBaud's Electric Platen](https://github.com/ZeroBaud/electric-platen) 0.6.4 to a native 8086 ELKS process. It runs directly on an 80×25 ANSI console or a monochrome CGA graphics screen without DOS or a window server.
 
 ![ELKS running the supplied LETTER.DOC in QEMU](elks/draft.png)
 
@@ -13,12 +13,23 @@ ept install -n ep
 ep letter.doc
 ```
 
+Text mode is the default. For CGA graphics on the local console, run `ep -g letter.doc`.
+
 **F10** or **Esc** opens the menus. **Ctrl-S** saves and **Ctrl-Q** quits. **Ctrl-K** starts a selection. Use the arrow keys to extend it. Try **Ctrl-B** for bold. See `man ep` for [the full key list](elks/ep.1).
 
 - New `.doc` files use **Word for DOS** format. Use `.txt` for plain text. Keep a separate backup. Saving again replaces the previous `.BAK`. ELKS uses hard links for rename, so this build refuses to save on FAT.
-- Draft uses fixed-width cells and highlights for bold, italic and underline. Use ASCII input. Hidden text is visible. Word for Windows, DOCX, graphical page preview, external style sheets, printing, PDF and mouse control are outside this first port.
+- Draft uses fixed-width cells. Text mode highlights type styles with color. Use ASCII input. Hidden text is visible. Word for Windows, DOCX, graphical page preview, external style sheets, printing, PDF and mouse control are outside this first port.
 - The editor uses the upstream piece table, undo history, formatting, Draft line breaking and file readers and writers. The compact ELKS interface replaces the desktop front end. It buffers 12 disk pages (6 KiB), uses a scratch file as edits accumulate and redraws changed cells.
 - The target is an Amstrad PPC512 with the expanded memory configuration. A stock 512 KiB system has not been tested.
+
+### Choose a display
+
+- `ep letter.doc` opens 20 document lines in text mode, including over Telnet.
+- `ep -g letter.doc` opens 16 document lines in 640×200 monochrome CGA mode. Start on the local ELKS console (`tty1`) in 80-column color text mode. The built-in font shows bold, italic and underline together. **Ctrl-Q** restores the text console.
+
+Both modes edit the same file. The second row shows `DOC` for Word for DOS and `Text` for plain text. The display choice does not affect document formatting.
+
+![CGA Draft view of the supplied letter under ELKS in QEMU](elks/cga.png)
 
 ### Build and verify
 
@@ -33,7 +44,7 @@ make -f elks/Makefile ept
 
 The executable is `build/elks/ep`. The test catalogue under `build/ept/nightly` contains only the executable and one uncompressed manual as installable files. Run the packaging target from a clean Git checkout so the revision in its index identifies the source.
 
-To check a build, open a new `trial.doc`, type a line with a bold word, save, exit and reopen. Add a character, save and quit. Reopen both `trial.doc` and `trial.BAK` to check that only the first contains the added character. Test more than 20 lines to exercise scrolling. The screenshot above shows the repository's `demos/LETTER.DOC` in ELKS 0.9.2 under QEMU.
+To check a build, open a new `trial.doc`, type a line with a bold word, save, exit and reopen. Add a character, save and quit. Reopen both `trial.doc` and `trial.BAK` to check that only the first contains the added character. Test more than 20 lines to exercise scrolling. In CGA mode, toggle Ctrl-B, Ctrl-T and Ctrl-U individually and together. Reopen in both modes and verify that Ctrl-Q restores the text console. The screenshot above shows the repository's `demos/LETTER.DOC` in ELKS 0.9.2 under QEMU.
 
 Original author: ZeroBaud. See [NOTICE](NOTICE) and [COPYING](COPYING).
 

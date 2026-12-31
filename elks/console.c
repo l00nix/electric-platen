@@ -1,5 +1,6 @@
 /* Electric Platen for an 80 by 25 ELKS console. One document per process.
  * Positions are original document byte offsets, including both bytes of CR LF. */
+#include "screen_cga.h"
 #include "edit.h"
 #include "lines.h"
 #include "store.h"
@@ -15,10 +16,11 @@
 #include <sys/select.h>
 #include <sys/stat.h>
 
-enum { WIDTH = 79, ROWS = 25, FIRST = 3, LAST = 22, BODY = 78 };
+enum { WIDTH = 79, ROWS = 25, BODY = 78 };
+static int last_row = 22;
 enum { UP = 256, DOWN, RIGHT, LEFT, HOME, END, DEL, PRIOR, NEXT, MENU, HELP,
        CENTER, FLUSH_LEFT, FLUSH_RIGHT, JUSTIFY, TOP, BOTTOM };
-enum { NORMAL, BRIGHT, UNDER, EMPHASIS, SELECTED, BAR, TITLE, GUIDE, CHOSEN };
+static int graphics;
 #define CTRL(c) ((c) & 31)
 #define NONE 0xffffffffUL
 static Editor ed;
@@ -39,8 +41,10 @@ static int invalidate = 1;
 static unsigned char screen[ROWS][WIDTH], colors[ROWS][WIDTH];
 static unsigned char row[WIDTH], ink[WIDTH];
 static const char *const pen[] = {
-    "\033[0;37;44m", "\033[0;37;44;1m", "\033[0;36;44;1m", "\033[0;33;44;1m",
-    "\033[0;30;47m", "\033[0;30;47m", "\033[0;37;40;1m", "\033[0;36;44m", "\033[0;37;40;1m"
+    [NORMAL] = "\033[0;37;44m", [BRIGHT] = "\033[0;37;44;1m",
+    [UNDER] = "\033[0;36;44;1m", [EMPHASIS] = "\033[0;33;44;1m",
+    [SELECTED] = "\033[0;30;47m", [BAR] = "\033[0;30;47m",
+    [TITLE] = "\033[0;37;40;1m", [GUIDE] = "\033[0;36;44m", [CHOSEN] = "\033[0;37;40;1m"
 };
 
 /* Flush complete runs instead of issuing a system call for each character. */
@@ -95,6 +99,16 @@ static void paint(int y) {
     while (x < end && screen[y][x] == row[x] && colors[y][x] == ink[x]) ++x;
     if (x == end) return;
     while (screen[y][end-1] == row[end-1] && colors[y][end-1] == ink[end-1]) --end;
+    if (graphics) {
+        if (y == 0 || y == last_row+1) cga_draw(WIDTH, y, ' ', BAR);
+        for (; x < end; ++x) {
+            if (screen[y][x] == row[x] && colors[y][x] == ink[x]) continue;
+            screen[y][x] = row[x];
+            colors[y][x] = ink[x];
+            cga_draw(x, y, row[x], ink[x]);
+        }
+        return;
+    }
     at(y, x);
     while (x < end) {
         if (ink[x] != last) send_text(pen[last = ink[x]]);
@@ -180,6 +194,9 @@ static int appearance(unsigned fmt) {
     size_t len;
     const uint8_t *data = format_bytes(LETTER_FORMATS, fmt, &len);
     unsigned look = letter_look(data, len);
+    if (graphics) return (look & LOOK_BOLD ? BRIGHT : 0) |
+        (look & LOOK_ITALIC ? EMPHASIS : 0) |
+        (look & (LOOK_UNDERLINE | LOOK_DOUBLE_UNDERLINE) ? UNDER : 0);
     if (look & (LOOK_UNDERLINE | LOOK_DOUBLE_UNDERLINE)) return UNDER;
     if (look & LOOK_ITALIC) return EMPHASIS;
     return look & LOOK_BOLD ? BRIGHT : NORMAL;
@@ -199,7 +216,8 @@ static uint32_t walk(const TextLine *line, int target, int draw) {
         if (draw && x >= pan && x < pan + BODY) {
             int col = 1+x-pan;
             if (p >= until) style = appearance(letter_format_at(&layout.text, p, &until));
-            int color = p >= a && p < b ? SELECTED : style;
+            int color = style;
+            if (p >= a && p < b) color = graphics ? style | SELECTED : SELECTED;
             const char *field = ch < 32 ? field_value(&layout,p,ch) : NULL;
             if (field) label(col,field,color);
             else {
@@ -221,7 +239,7 @@ static void locate(void) {
     if (top > pos) top = lines_back(&layout, line_containing(&layout, pos), 4);
     for (;;) {
         uint32_t p = top;
-        for (y = FIRST; y <= LAST; ++y) {
+        for (y = FIRST; y <= last_row; ++y) {
             current = line_from(&layout, p);
             if (current.final || pos < current.next || current.next <= p) {
                 cy = y;
@@ -233,7 +251,7 @@ static void locate(void) {
         }
         {
             uint32_t here = line_containing(&layout, pos);
-            uint32_t above = lines_back(&layout, here, LAST-FIRST-3);
+            uint32_t above = lines_back(&layout, here, last_row-FIRST-3);
             top = above > top ? above : p;
         }
     }
@@ -257,7 +275,7 @@ static void display(void) {
     if (edit_unsaved(&ed)) row[78] = '*';
     paint(0);
     blank(TITLE);
-    label(1, doc.text_form ? "Text" : "Word DOS", TITLE);
+    label(1, doc.text_form ? "Text" : "DOC", TITLE);
     label(12, " Bold ", values[BOLD] ? BAR : TITLE);
     label(20, " Italic ", values[ITALIC] ? BAR : TITLE);
     label(30, " Underline ", values[UNDERLINE] ? BAR : TITLE);
@@ -273,7 +291,7 @@ static void display(void) {
     paint(2);
     /* When a paragraph stops moving, later rows still have the same contents.
      * Never reuse an old row across a selection change, pan or open menu. */
-    for (y = FIRST; y <= LAST; ++y) {
+    for (y = FIRST; y <= last_row; ++y) {
         uint32_t old = previous[y];
         previous[y] = p;
         if (!invalidate) {
@@ -282,7 +300,7 @@ static void display(void) {
                 if (!changed && p == old) break;
                 if (changed && p > doc.length-behind && old_size-old == doc.length-p &&
                     starts_paragraph(&layout.text,p)) {
-                    for (++y; y <= LAST && previous[y] != NONE; ++y)
+                    for (++y; y <= last_row && previous[y] != NONE; ++y)
                         previous[y] = doc.length - (old_size-previous[y]);
                     break;
                 }
@@ -302,13 +320,13 @@ static void display(void) {
     invalidate = 0;
     blank(BAR);
     label(1, message ? message : "F10 Menu   ^S Save   ^Q Quit   ^K Mark   ^Z Undo   ^B Bold   ^U Underline", BAR);
-    paint(23);
+    paint(last_row+1);
     blank(TITLE);
     label(1, "Original author: ZeroBaud", TITLE);
     label(32, "GPLv3+   No warranty", TITLE);
     label(65, "ELKS   8086", TITLE);
-    paint(24);
-    at(cy, 1+cx-pan);
+    paint(last_row+2);
+    if (!graphics) at(cy, 1+cx-pan);
     flush();
 }
 
@@ -318,7 +336,7 @@ static void move_to(int k) {
     int vertical = k == UP || k == DOWN || k == PRIOR || k == NEXT;
     if (vertical) {
         uint32_t start = current.start;
-        int count = k == UP || k == DOWN ? 1 : LAST-FIRST;
+        int count = k == UP || k == DOWN ? 1 : last_row-FIRST;
         TextLine line;
         if (goal < 0) goal = cx;
         if (k == UP || k == PRIOR) {
@@ -379,7 +397,7 @@ static int menu(void) {
             paint(j+1);
         }
         invalidate = 1;
-        at(i+1, col);
+        if (!graphics) at(i+1, col);
         c = key();
         if (c < 0 || c == 27 || c == MENU) return 0;
         if (c == 13 || c == 10) return items[i].action;
@@ -445,7 +463,9 @@ static void run(void) {
         uint32_t a = begin(), b = finish();
         int k, result = EDIT_NOTHING, keep = 0;
         display();
+        if (graphics) cga_cursor(1+cx-pan, cy);
         k = key();
+        if (graphics) cga_cursor(1+cx-pan, cy);
         message = NULL;
         if (k == MENU || k == 27) {
             if (k == 27 && mark != NONE) { mark = NONE; continue; }
@@ -508,8 +528,14 @@ int main(int argc, char **argv) {
     struct stat st;
     const char *problem = NULL;
     int ok = 0;
+    if (argc == 3 && !strcmp(argv[1], "-g")) {
+        graphics = 1;
+        last_row = CGA_LAST;
+        ++argv;
+        --argc;
+    }
     if (argc != 2 || !*argv[1] || *argv[1] == '-' || strlen(argv[1]) > 240) {
-        problem = "Usage: ep file.doc or ep file.txt";
+        problem = "Usage: ep [-g] file.doc | file.txt";
     } else if (tcgetattr(0, &saved) || !isatty(1)) problem = "Requires an 80x25 console.";
     else if (!store_open(12) || !formats_open()) problem = "Not enough memory.";
     else {
@@ -540,9 +566,13 @@ int main(int argc, char **argv) {
         raw.c_cc[VTIME] = 0;
         signal(SIGHUP,stop); signal(SIGTERM,stop); signal(SIGINT,stop);
         if (!tcsetattr(0,TCSANOW,&raw)) {
-            send_text("\033[0m\033[2J");
-            run();
-            send_text("\033[0m\033[2J\033[H"); flush();
+            if (graphics && !cga_open()) problem = "CGA requires a free local tty1 in 80-column color text mode.";
+            else {
+                if (!graphics) send_text("\033[0m\033[2J");
+                run();
+                if (graphics) cga_close();
+                send_text("\033[0m\033[2J\033[H"); flush();
+            }
             tcsetattr(0,TCSANOW,&saved);
         } else problem = "Cannot set terminal mode.";
         clipping_free();

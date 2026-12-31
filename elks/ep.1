@@ -3,12 +3,21 @@
 ep - Electric Platen for the ELKS console
 .SH SYNOPSIS
 .B ep
-file.doc | file.txt
+[-g] file.doc | file.txt
 .SH DESCRIPTION
-Edit one document on an 80 by 25 console. A new .doc uses Word for DOS
-format. Use .txt for plain text. Word for Windows and DOCX are unsupported.
-Use a writable MINIX directory. A save replaces the previous .BAK with
-the old file. Keep a separate copy of important documents.
+Edit one document at a time. DOC on the second row means Word for DOS.
+Use .txt for plain text. Word for Windows and DOCX are unsupported.
+Use a writable MINIX directory. Saving an existing file replaces the .BAK
+backup with the previous version. Keep a separate copy of
+important documents.
+.SH DISPLAY
+ep letter.doc opens in text mode by default. It shows 20 document
+lines and uses color to indicate formatting. It works over Telnet.
+.PP
+ep -g letter.doc uses 640 by 200 monochrome CGA graphics. Start on
+the local tty1 console in 80-column color text mode. The built-in
+font shows bold, italic and underline together on 16 document lines.
+Quitting restores text mode.
 .SH KEYS
 F10 or Esc opens menus. Use arrows and Enter, Esc cancels.
 Home and End move within a line. Page Up and Page Down scroll.
@@ -19,7 +28,7 @@ Ctrl-D deletes forward.
 .PP
 In .doc files Ctrl-B, Ctrl-T and Ctrl-U toggle bold, italic and
 underline on a selection or on the next letters. Format sets paragraph
-alignment. Draft uses fixed cells and highlights for type styles.
+alignment. Both displays use fixed-width cells.
 .SH LIMITS
 Use ASCII text. Other characters may display as question marks.
 No printer, mouse, external style sheets or graphical preview.

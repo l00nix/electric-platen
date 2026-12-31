@@ -1,14 +1,14 @@
 CC = ia16-elf-gcc
 CORE = document edit memory store formats word_open word_save text_open scan utf8 codepage properties paragraph_extras sections styles style_lookup hidden_text style_files lines paper_lines screen_lines printer
 CFLAGS = -Os -std=gnu99 -Wall -Wextra -march=i8086 -mtune=i8086 -melks-libc -mcmodel=medium -Isrc -ffunction-sections -fdata-sections -fstack-usage
-OBJ = $(addprefix build/elks/,$(addsuffix .o,$(CORE))) build/elks/console.o
+OBJ = $(addprefix build/elks/,$(addsuffix .o,$(CORE))) build/elks/console.o build/elks/screen_cga.o
 build/elks/ep: $(OBJ)
 	$(CC) $(CFLAGS) -maout-stack=8192 -maout-heap=28672 -Wl,--gc-sections,-Map,$@.map $^ -o $@
 build/elks/%.o: src/%.c $(wildcard src/*.h) elks/Makefile
 	@mkdir -p build/elks
 	@$(CC) $(CFLAGS) -c $< -o $@
 build/elks/screen_lines.o: src/paper_lines.c
-build/elks/console.o: elks/console.c $(wildcard src/*.h) elks/Makefile
+build/elks/console.o build/elks/screen_cga.o: build/elks/%.o: elks/%.c elks/screen_cga.h $(wildcard src/*.h) elks/Makefile
 	@mkdir -p build/elks
 	@$(CC) $(CFLAGS) -c $< -o $@
 
