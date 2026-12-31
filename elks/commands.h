@@ -66,6 +66,8 @@ extern volatile int stopped;
 extern int shifted;
 extern unsigned char input_bytes[32];
 extern unsigned next_byte, received;
+/* The DOS size validator in font_lists.c is independent of its window API. */
+int font_size_value(const char *text, int *half_points);
 int key(void);
 int cancelled(void);
 extern int interactive, local_pc;

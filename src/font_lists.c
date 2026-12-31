@@ -6,6 +6,7 @@
 #include "settings.h"
 #include <string.h>
 
+#ifndef __ELKS__
 void append_number(char *text, int number) {
     char digits[6];
     int count = 0;
@@ -34,6 +35,9 @@ int font_value(const char *text, int *number) {
     return !*text;
 }
 
+#endif
+
+/* ELKS shares the typed size validator without the desktop dialogs. */
 int font_size_value(const char *text, int *half_points) {
     int whole = 0, digits = 0, half = 0;
     while (*text >= '0' && *text <= '9') {
@@ -52,6 +56,7 @@ int font_size_value(const char *text, int *half_points) {
     return !*text && letter_property_allowed(SIZE_HALF_POINTS, *half_points);
 }
 
+#ifndef __ELKS__
 /* Adds one size, in half points, to the list. */
 static void add_size(FontLists *lists, int *count, int size) {
     points_write(lists->size_texts[*count], size * 10);
@@ -151,3 +156,4 @@ int printer_box(const Backdrop *backdrop, const char **message) {
     printer_list_free(&list);
     return is_chosen && !problem;
 }
+#endif

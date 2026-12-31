@@ -3,7 +3,7 @@
 HOSTCC ?= cc
 WCC = owcc
 EP = build/elks
-CORE = document memory store formats word_open text_open scan utf8 codepage \
+CORE = font_lists document memory store formats word_open text_open scan utf8 codepage \
        properties paragraph_extras sections styles style_sheet style_lookup \
        hidden_text entries insert picture_file search word_count \
        edit word_save style_files lines pages paper_lines lists sheets print_pages \

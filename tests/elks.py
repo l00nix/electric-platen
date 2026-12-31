@@ -190,6 +190,28 @@ def interface(guest):
     guest.send(b"\x11")
 
 
+def selection_and_size(guest):
+    """Typing after moving off a selection must preserve the rest of the DOC."""
+    right = b"\x1b[C"
+    guest.shell("ep moving.doc", TITLE)
+    guest.send(b"one two\x01" + right + b"!\x13", b"Saved")
+    guest.send(b"\x06one\r", b"F3 Next")
+    guest.send(right + b"+\x13", b"Saved")
+    guest.send(b"\x1b[H\x1bh" + right * 3 + b"ONE\x13", b"Saved")
+    guest.send(b"\x11")
+    guest.shell("ep sizes.doc", TITLE)
+    guest.send(b"\x1bd10.5\r", b"Ctrl+F  Search")
+    guest.send(b"small\x02bold\x01\x13", b"Saved")
+    guest.send(b"\x1bj" + right*4 + b"c", b"[-] Bold")
+    # Redrawing the checkbox sends only its changed middle cell.
+    for state in (b"X", b" ", b"-"):
+        guest.send(b" ", b"\x1b[5;17H\x1b[0;37;46;1m" + state)
+    guest.send(b"\r\x11")
+    opened = guest.shell("ep sizes.doc", TITLE)
+    assert b"10.5 pt" in opened
+    guest.send(b"\x11")
+
+
 def dialogs(guest):
     """Check command hints, disabled printing, the browser and streamed help."""
     menu, right = b"\x1bj", b"\x1b[C"
@@ -497,6 +519,7 @@ def test(args, seed):
             guest.boot()
             interface(guest)
             dialogs(guest)
+            selection_and_size(guest)
             smoke(guest)
             text_features(guest)
             annotations(guest)
@@ -509,6 +532,8 @@ def test(args, seed):
         finally:
             guest.stop()
         check_smoke(guest)
+        assert word_text(guest, "moving.doc") == b"ONE +two!"
+        assert word_text(guest, "sizes.doc") == b"smallbold"
         assert word_text(guest, "look.doc") == b"alpha beta omega"
         backup = "bak" if args.fat else "BAK"
         assert word_text(guest, "marks.doc") == b"First\r\nSecond"

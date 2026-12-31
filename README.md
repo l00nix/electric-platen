@@ -29,7 +29,7 @@ man ep
 ep
 ```
 
-Read the [manual online](http://ept.8088retro.com/man/ep) before installing, or use `man ep` if your network manual lookup points to 8088retro. The package installs just `/bin/ep` and `/lib/man1/ep.1` (about 264 KiB combined when built from this branch). This build requires a kernel with `CONFIG_EXEC_OS2=y` and 279 KiB of program memory plus space for arguments and environment variables. See [memory and build](#memory-and-build) for 512 KiB machines.
+Read the [manual online](http://ept.8088retro.com/man/ep) before installing, or use `man ep` if your network manual lookup points to 8088retro. The package installs just `/bin/ep` and `/lib/man1/ep.1` (about 265 KiB combined when built from this branch). This build requires a kernel with `CONFIG_EXEC_OS2=y` and 280 KiB of program memory plus space for arguments and environment variables. See [memory and build](#memory-and-build) for 512 KiB machines.
 
 ## Feature comparison
 
@@ -84,6 +84,10 @@ Choose **View → Ruler** to swap the document title for tab stops. **F6** also 
 - **Ctrl-P** previews the current edits. Use **PgUp/PgDn** to change pages and **Esc** to return. In graphics mode, **W** toggles between full page and page width. **+** and **-** zoom further. A **+** after the page count means more pages may follow. Text preview uses fixed-width printer spacing. Graphics preview and PDF use the supplied PDF font measurements. Export PDF for the final layout.
 - `ep -p letter.doc letter.pdf` exports a saved document. A `.prn` output produces paginated plain text. `ep -i book.doc index.doc` or `ep -t book.doc contents.doc` makes a copy with the requested list. These commands require unused output filenames. These command-line options only write files or preview on screen.
 
+In the Size list, type a point size such as `10.5` and press Enter. In the Font list, type the first letter of a font. For a selection with mixed formatting, Space cycles a checkbox from mixed to on, off and back to mixed. Leaving it mixed preserves the original formatting.
+
+An unshifted cursor movement ends a regular selection such as Select All or a search match. F8 keeps extending the selection as you move. Press Esc to clear it.
+
 **Other keys.** Ctrl-K toggles strikeout, Ctrl-D toggles double underline, Delete removes the next character and F9 inserts a page break. The DOS Replace key, Ctrl-H, can arrive as the same byte as Backspace on ELKS terminals. Use Ctrl-R for Replace. F8 also works on keyboards that do not send Shift with cursor keys.
 
 **Printing.** File → Printer Setup selects TTY or PDF line widths for editing. For direct plain text, configure a free printer port first and set `EP_PRINTER` to `/dev/lp` or `/dev/ttyS0` through `/dev/ttyS3`. File → Print asks for confirmation. Keep the console and mouse ports separate. Check the printer before retrying an interrupted job.
@@ -108,7 +112,7 @@ Keep independent backups. Each successful replacement keeps the previous documen
 
 The editor uses one native 8086 executable, the ELKS C library and the ELKS segmented executable loader (`CONFIG_EXEC_OS2=y`). Open Watcom writes a 16-bit NE file. No DOS, OS/2 runtime, Nano-X or external font files are required.
 
-The tested executable is 264,864 bytes on disk. It needs 285,320 bytes before arguments and environment, up 16,902 bytes from build `537d672`. Allow about 279 KiB of free program memory in five blocks of approximately 64, 64, 53, 41 and 59 KiB. Leave space for arguments and environment variables. Fragmentation matters. If the shell reports insufficient memory while network services are active, try `env ep letter.doc` or `env ep -g letter.doc`. ELKS can release the shell's temporary data segment before loading the editor this way.
+The tested executable is 265,908 bytes on disk. It needs 286,294 bytes before arguments and environment, up 17,876 bytes from build `537d672`. Allow about 280 KiB of free program memory in five blocks of approximately 64, 64, 53, 42 and 59 KiB. Leave space for arguments and environment variables. Fragmentation matters. If the shell reports insufficient memory while network services are active, try `env ep letter.doc` or `env ep -g letter.doc`. ELKS can release the shell's temporary data segment before loading the editor this way.
 
 With only 512 KiB, save any shell work first. In QEMU with a BIOS limit of 512 KiB, no upper memory, one console login and network services off, these commands worked even when the commands above ran out of memory.
 
@@ -137,6 +141,8 @@ The build compares two Open Watcom link modes. It retains short calls that reach
 The executable is `build/elks/ep`. From a clean Git checkout, `make -f elks/Makefile ept` stages an isolated test catalogue in `build/ept/nightly`. Its only installed files are `/bin/ep` and one uncompressed `/lib/man1/ep.1`. The index uses the current Git revision and requires `md5sum`.
 
 ## Verification
+
+In paired QEMU tests against DOS 0.6.4, two edits to LETTER.DOC in Draft and Layout produced byte-identical DOC and BAK files on FAT12. We also compare selection movement, typed half-point sizes and mixed formatting. Remaining functional differences include Go To pagination and note numbering, the style editor, staged tab changes, picture linking and sizing, custom palettes and printer descriptions.
 
 In a separate QEMU console test with 512 KiB visible to ELKS, text, CGA and EGA opened documents, switched to Layout, saved changes and returned to login. FAT12, FAT16 and FAT32 retained byte-identical originals in their backups. FAT16 and FAT32 also exported the 116-page SHOPBOOK sample with its linked resources. These tests check memory fit and file contents. They do not measure 8088 speed.
 

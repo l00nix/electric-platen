@@ -16,7 +16,7 @@ ep - Electric Platen word processor for ELKS
 .SH DESCRIPTION
 Edit Word for DOS .doc or plain .txt files.
 Word for Windows and DOCX are unsupported.
-Allow 279 KiB in suitable blocks plus arguments.
+Allow 280 KiB in suitable blocks plus arguments.
 If short try env ep file.doc. On 512 KiB without
 networking try exec env ep file.doc. This replaces
 the shell. Quitting returns to login.
@@ -52,6 +52,8 @@ folders. F2 changes the file filter.
 .PP
 Ins toggles overtype. F8 starts a selection.
 Move to extend it or press Esc to clear it.
+After Ctrl-A or Find, an unshifted cursor key
+clears the selection. F8 keeps extending it.
 Ctrl-A selects all, Ctrl-X cuts, Ctrl-C copies,
 Ctrl-V pastes and Del deletes forward.
 Ctrl-Z undoes, Ctrl-Y redoes. Shift extends a
@@ -71,7 +73,10 @@ annotation 3.
 In DOC, Ctrl-B, Ctrl-T and Ctrl-U toggle bold,
 italic and underline. Ctrl-K toggles strikeout
 and Ctrl-D double underline. F2 picks a font
-and F4 a size. Format sets character, paragraph,
+and F4 a size. Type 10.5 and press Enter for
+10.5 points. Space cycles a mixed checkbox through
+on, off and mixed. Mixed keeps existing formatting.
+Format sets character, paragraph,
 tab, border, header, margin, frame, column and
 style properties.
 .PP

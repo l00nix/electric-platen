@@ -1417,41 +1417,84 @@ static int menu(int m) {
     }
 }
 
-/* The compact ribbon lists cover the built-in faces and common sizes.
-   Format Character also accepts a typed half-point size. */
+/* Keep the current, possibly fractional size among the common choices.
+   Consume typed input here until accepted or cancelled, as in DOS. */
 static int drop_list(int face, int value) {
     static const char *const fonts[] = {"Courier","Helvetica","Times"};
-    static const unsigned char sizes[] = {8,9,10,11,12,14,16,18,20,24,28,36,48,72};
-    int count = face ? 3 : sizeof sizes, x = face ? 8 : 31, width = face ? 14 : 11;
-    int i, active = 0;
-    for (i=0; i<count; ++i)
-        if (face ? value/8 == i : sizes[i]*2 == value) active = i;
+    static const unsigned char usual[] = {16,18,20,22,24,28,32,36,40,48,56,72,96,144};
+    unsigned char sizes[sizeof usual+1];
+    char typed[6] = "";
+    int count = 0, x = face ? 8 : 31, width = face ? 14 : 11;
+    int i, active = 0, length = 0;
+    if (face) {
+        count = 3;
+        active = value < 8 ? 0 : value < 16 ? 1 : 2;
+    } else {
+        for (i=0; i<sizeof usual && usual[i]<value; ++i) sizes[count++] = usual[i];
+        active = count;
+        if (value > 0 && (i == sizeof usual || value != usual[i])) sizes[count++] = value;
+        while (i < sizeof usual) sizes[count++] = usual[i++];
+    }
     invalidate = 1;
     for (;;) {
         int k;
+        if (!face) {
+            char text[12];
+            saved_row(1);
+            memset(row+x,' ',width);
+            memset(ink+x,BUTTON,width);
+            points_write(text,sizes[active]*10);
+            label(x+1,length ? typed : text,BUTTON);
+            row[x+width-1] = 'v';
+            paint(1);
+        }
         for (i=0; i<count; ++i) {
-            int color = i == active ? ACTIVE : BAR;
+            int color = i == active && !length ? ACTIVE : BAR;
             char text[12];
             saved_row(i+2);
             memset(row+x,' ',width);
             memset(ink+x,color,width);
-            if (!face) points_write(text,sizes[i]*20);
+            if (!face) points_write(text,sizes[i]*10);
             label(x+1,face ? fonts[i] : text,color);
             paint(i+2);
         }
         shadow(count+2,x+2,width);
-        dialog_hint("Up/Down  Choose    Enter  Use it    Esc  Cancel");
-        if (!graphics) at(active+2,x);
+        dialog_hint(face ? "Up/Down  Choose    Enter  Use it    Esc  Cancel" :
+                    "Up/Down  Choose    Enter  Use it    Esc  Cancel    Or type a size");
+        if (!graphics) at(length ? 1 : active+2,length ? x+length+1 : x);
         flush();
         k = mouse_key();
+        if (k < 0 || k == 27) return MIXED;
         if (k == CLICK) {
             if (mouse_x < x || mouse_x >= x+width || mouse_y < 2 || mouse_y >= count+2) return MIXED;
             active = mouse_y-2;
-        } else if (k == UP || k == DOWN) {
-            active = (active+(k == UP ? count-1 : 1))%count;
+            length = 0;
+        } else if (k == 10 || k == 13 || k == 9 || (k == ' ' && !length)) {
+            if (length) {
+                int size;
+                if (font_size_value(typed,&size)) return size;
+                continue;
+            }
+        } else {
+            if (k == HOME || k == PRIOR) active = 0;
+            else if (k == END || k == NEXT) active = count-1;
+            else if (k == UP && active) --active;
+            else if (k == DOWN && active+1<count) ++active;
+            else if (face) {
+                for (i=0; i<count; ++i)
+                    if ((fonts[i][0]|32) == (k|32)) active = i;
+            } else if ((k == 8 || k == 127) && length) { typed[--length] = 0; continue; }
+            else if (k != UP && k != DOWN) {
+                if (((k >= '0' && k <= '9') || k == '.') && length < 5) {
+                    typed[length++] = k;
+                    typed[length] = 0;
+                }
+                continue;
+            }
+            length = 0;
             continue;
-        } else if (k != 10 && k != 13) return MIXED;
-        return face ? active*8 : sizes[active]*2;
+        }
+        return face ? active*8 : sizes[active];
     }
 }
 
@@ -1467,7 +1510,7 @@ static int style(int k, uint32_t a, uint32_t b) {
     } else {
         int old[LETTER_PROPERTIES], prop = k == 2 ? BOLD : k == 20 ? ITALIC :
             k == 11 ? STRIKE : k == 4 ? DOUBLE_UNDERLINE : UNDERLINE;
-        edit_letter_values(&ed, a, b, old);
+        edit_letter_values(&ed, a, (k == PICK_FONT || k == PICK_SIZE) && b > a ? a+1 : b, old);
         if (k == PICK_FONT || k == PICK_SIZE) {
             prop = k == PICK_FONT ? FONT_NUMBER : SIZE_HALF_POINTS;
             values[prop] = drop_list(k == PICK_FONT,old[prop]);
@@ -1834,7 +1877,7 @@ static int pick_letter(void) {
 
 /* Route keyboard commands to the original editing engine. */
 static void run(void) {
-    int extending = 0;
+    int marking = 0;
     hint_row = last_row+2;
     load_view();
     typewriter = !view_settings.printed_breaks;
@@ -1875,12 +1918,12 @@ static void run(void) {
         if (graphics) cga_cursor(1+cx-pan, cy);
         message = NULL;
         if (k == CLICK || k == DRAG) {
-            extending = 0;
+            marking = 0;
             k = click(k);
             if (!k) continue;
             if (k == MENU) { k = menu(heading()); display(); }
         } else if (k == MENU || k == 27) {
-            if (k == 27 && mark != NONE) { mark = NONE; continue; }
+            if (k == 27 && mark != NONE) { mark = NONE; marking = 0; continue; }
             k = menu(0);
             display();
         }
@@ -1888,15 +1931,15 @@ static void run(void) {
         if (k == HELP || k == ABOUT) { help_box(k == ABOUT); continue; }
         if ((k >= UP && k <= END) || k == PRIOR || k == NEXT || k == TOP || k == BOTTOM ||
             (k >= PREV_WORD && k <= NEXT_PARA)) {
-            /* F8 stays latched. A Shift selection ends on the next
-               unshifted move, as it does in the desktop editor. */
-            if (shifted && mark == NONE) { mark = pos; extending = 1; }
-            if (!shifted && extending) { mark = NONE; extending = 0; }
+            /* Only F8 latches the selection across unshifted movement.
+               A search match or Select All must not swallow the next edit. */
+            if (shifted && mark == NONE) mark = pos;
+            if (!shifted && !marking) mark = NONE;
             move_to(k);
-            if (extending && pos == mark) mark = NONE;
+            if (!marking && pos == mark) mark = NONE;
             continue;
         }
-        extending = 0;
+        marking = 0;
         goal = -1;
         switch (k) {
         case 0: continue;
@@ -1970,7 +2013,10 @@ static void run(void) {
             result = settings(k);
             keep = 1;
             break;
-        case MARK_TEXT: mark = mark == NONE ? pos : NONE; continue;
+        case MARK_TEXT:
+            marking = mark == NONE;
+            mark = marking ? pos : NONE;
+            continue;
         case CTRL('A'): edit_select_all(&ed, pos, &mark, &pos); edit_cursor_moved(&ed); continue;
         case CTRL('Z'): result = edit_undo(&ed,&pos); break;
         case CTRL('Y'): result = edit_redo(&ed,&pos); break;

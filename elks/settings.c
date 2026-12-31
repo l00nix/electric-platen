@@ -215,13 +215,35 @@ static long cycle(const Field __far *f, long old, int back) {
     return f->kind == FACE ? index * 8 : index;
 }
 
+/* Mixed checkboxes cycle through On, Off and unchanged. Remember
+   the starting state, including the other half of a capitals pair. */
+static void choose(const Field __far *f, long *values, int k, unsigned mixed, int back) {
+    int prop = f->prop;
+    long value = values[prop];
+    if (f->choices != yes_no) { values[prop] = cycle(f,value,back); return; }
+    if (value == SECTION_MIXED) value = !back;
+    else if ((mixed & (1u << prop)) && value == back) value = SECTION_MIXED;
+    else value = !value;
+    values[prop] = value;
+    if (k == FONT && (prop == CAPITALS || prop == SMALL_CAPITALS)) {
+        int other = prop == CAPITALS ? SMALL_CAPITALS : CAPITALS;
+        if (value == 1) values[other] = 0;
+        if (value == SECTION_MIXED && (mixed & (1u << other))) values[other] = SECTION_MIXED;
+    }
+}
+
 /* Show only the active dialog. Moving away validates the current field.
    Nothing reaches the document until Enter is pressed. */
 static int form(int k, long *values, int omit_last) {
     const Field __far *fields = k == PRINTER_SETUP ? printing : forms[k-FONT];
     const char *hint = "Tab  Next    Arrows  Choose    Space  Change    Enter  OK    Esc  Cancel";
     int count = 0, active = 0, start, i;
-    while (fields[count].label[0]) ++count;
+    unsigned mixed = 0;
+    while (fields[count].label[0]) {
+        int prop = fields[count].prop;
+        if (fields[count].choices == yes_no && values[prop] == SECTION_MIXED) mixed |= 1u << prop;
+        ++count;
+    }
     count -= omit_last;
     start = 1 + (14-count)/2;
     for (;;) {
@@ -245,7 +267,7 @@ static int form(int k, long *values, int omit_last) {
         if (f->choices && f->kind < VERTICAL) {
             c = mouse_key();
             if (c == LEFT || c == RIGHT || c == ' ') {
-                *v = cycle(f,*v,c == LEFT);
+                choose(f,values,k,mixed,c == LEFT);
                 continue;
             }
         } else {
@@ -255,7 +277,7 @@ static int form(int k, long *values, int omit_last) {
             c = field_input(start+2+active,42,18,text,sizeof text,f->choices ? 4 : 1);
             if (!c) return 0;
             if (f->choices && (c == LEFT || c == RIGHT || c == ' ')) {
-                *v = cycle(f,*v,c == LEFT);
+                choose(f,values,k,mixed,c == LEFT);
                 continue;
             }
             if ((strcmp(before,text) && !parse(f,text,v)) ||
@@ -277,7 +299,7 @@ static int form(int k, long *values, int omit_last) {
                 active = row;
                 f = fields + active;
                 if (f->choices && (mouse_x >= 41 || f->choices == yes_no))
-                    values[f->prop] = cycle(f,values[f->prop],0);
+                    choose(f,values,k,mixed,0);
             }
             continue;
         }
