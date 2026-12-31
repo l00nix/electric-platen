@@ -1,5 +1,8 @@
-/* Paper preview. Paint directly into CGA memory or keep just 23 terminal
+/* Paper preview. Paint directly into display memory or keep just 23 terminal
  * rows. No framebuffer in the ELKS data segment and no page-sized bitmap. */
+/* ELKS runs in real mode. Keep this cold code with the far tables to
+   leave room for the editor in three code blocks. See calls.py. */
+#pragma code_seg("EP_PREVIEW", "FAR_DATA")
 #include "proof.h"
 #include "commands.h"
 #include "screen_cga.h"
@@ -12,11 +15,14 @@
 #include <unistd.h>
 #include <fcntl.h>
 
-enum { WIDTH = 640, HEIGHT = 184, ROWS = PREVIEW_ROWS };
+enum { WIDTH = 640, ROWS = PREVIEW_ROWS };
+#define HEIGHT (ega ? 322 : 184)
+#define VERTICAL_SCALE (ega ? 823 : 1440)
 typedef volatile unsigned char __far *Video;
 static int scale, left, upper, right_edge, bottom;
-/* The graphics viewport is below the 8-pixel title bar. */
+/* The graphics viewport is below the title bar. */
 static Video scan(int y) {
+    if (ega) return (Video)0xa0000000UL + (y+14)*80;
     return (Video)0xb8000000UL + ((y & 1) ? 8192 : 0) + (y/2+4)*80;
 }
 
@@ -29,7 +35,7 @@ static void dot(int x, int y) {
 
 /* Twips to pixels. CGA scanlines are twice as tall as their pixels are wide. */
 static int across(long x) { return left + (int)((x*scale + 360)/720); }
-static int down(long y) { return upper + (int)((y*scale + 720)/1440); }
+static int down(long y) { return upper + (int)((y*scale + VERTICAL_SCALE/2)/VERTICAL_SCALE); }
 
 static const uint8_t dots[] = {0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5};
 
@@ -51,7 +57,7 @@ static PictureImage *picture(Pictures *pictures, const char *name) {
     return pictures->image;
 }
 
-/* Draw into a clipped CGA band. Step along the source row with integers
+/* Draw into a clipped display band. Step along the source row with integers
    instead of doing a 32-bit division for every dot on an 8086. */
 static void raster(PictureImage *image, int start, int end, long above, long below,
                    int first, int last, int clip_left, int clip_right) {
@@ -106,6 +112,8 @@ int layout_pictures(Sheets *book, const Sheet *page, int first, int origin, char
     Pictures pictures = {NULL,NULL,""};
     int painted = 0;
     size_t i;
+    int pitch = ega ? 14 : 10;
+    paper_ink();
     pictures.document = path;
     for (i=0; i<page->count; ++i) {
         const SheetPiece *part = page->pieces+i;
@@ -116,7 +124,7 @@ int layout_pictures(Sheets *book, const Sheet *page, int first, int origin, char
         unsigned j;
         PictureImage *image;
         long above;
-        if (part->kind != ROW_PICTURE || y < 0 || y > CGA_LAST-FIRST || (part->flags & PIECE_IS_SOURCE)) continue;
+        if (part->kind != ROW_PICTURE || y < 0 || y >= (ega ? 20 : 16) || (part->flags & PIECE_IS_SOURCE)) continue;
         line = piece_line(book,page,part);
         if (!picture_link(&layout,line.start,&link) || !link.name_length || link.name_length >= sizeof name) continue;
         for (j=0; j<link.name_length; ++j) name[j] = text_byte(&layout.text,link.name+j);
@@ -124,10 +132,10 @@ int layout_pictures(Sheets *book, const Sheet *page, int first, int origin, char
         image = picture(&pictures,name);
         if (!image) continue;
         x = (origin+part->left+line.left_edge+line.moved)*8;
-        top = 16+10*y; /* The CGA viewport starts eight pixels below row zero. */
-        above = top-10L*part->part;
-        raster(image,x,x+8*line.picture_width,above,above+10L*line.picture_rows,
-               top,top+10,8,COLS*8);
+        top = (ega ? 28 : 16)+pitch*y;
+        above = top-(long)pitch*part->part;
+        raster(image,x,x+8*line.picture_width,above,above+(long)pitch*line.picture_rows,
+               top,top+pitch,8,(COLS-1)*8);
         painted = 1;
     }
     picture_image_close(pictures.image);
@@ -243,7 +251,7 @@ static void glyph(unsigned letter, int x, int y, int w, int h, const PrintLook *
 static void graphics_run(void *unused, const PrintRun *run) {
     const PrintLook *look = &run->look;
     int i, y = down(run->top + 185 - look->baseline*10L);
-    int h = (int)((look->half_points*7L*scale+720)/1440);
+    int h = (int)((look->half_points*7L*scale+VERTICAL_SCALE/2)/VERTICAL_SCALE);
     long x = run->left;
     int l = across(x), r = l;
     (void)unused;
@@ -386,7 +394,7 @@ static void bars(PrintPages *pages, unsigned page, int graphics, int zoom) {
         strcat(caption,levels[zoom]);
         for (x=0; x<80; ++x) {
             cga_draw(x,0,x<(int)strlen(caption) ? caption[x] : ' ',BAR);
-            cga_draw(x,20,x<(int)strlen(hint) ? hint[x] : ' ',BAR);
+            cga_draw(x,ega ? 24 : 20,x<(int)strlen(hint) ? hint[x] : ' ',BAR);
         }
     } else {
         terminal("\033[H\033[0;30;47m");
@@ -436,18 +444,19 @@ const char *preview(PrintPages *pages, int graphics, char *path) {
         page = next;
         if (width <= 0 || height <= 0) return "Invalid paper size.";
         if (graphics) {
-            int fit = (int)((HEIGHT-4)*1440L/height);
+            int fit = (int)((HEIGHT-4L)*VERTICAL_SCALE/height);
             scale = (int)((WIDTH-8)*720L/width);
             if (!zoom && fit < scale) scale = fit;
             if (zoom >= 2) scale = zoom == 2 ? 60 : 96;
             if (scale < 1) scale = 1;
             if (scale > 144) scale = 144;
             w = (int)(width*scale/720);
-            h = (int)(height*scale/1440);
+            h = (int)(height*scale/VERTICAL_SCALE);
             left = origin(left,w,WIDTH);
             upper = origin(upper,h,HEIGHT);
             right_edge = left+w;
             bottom = upper+h;
+            paper_ink();
             paper_background();
         } else {
             left = origin(left,(int)((width+143)/144),COLS);

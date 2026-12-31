@@ -167,13 +167,31 @@ class Guest:
             self.proc.wait(timeout=10)
 
 
+def interface(guest):
+    """Reject graphics on serial lines and exercise Draft and both lists."""
+    for mode in ("-g", "-ega"):
+        assert b"tty1" in guest.shell("ep " + mode + " letter.doc")
+    guest.shell("ep folio.doc", TITLE)
+    menu = b"\x1bj" + b"\x1b[C"*4
+    guest.send(menu + b"f", b"Helvetica")
+    guest.send(b"\x1b[B\r" + menu + b"s", b"72 pt")
+    before = guest.send(b"\x1b[B\rone\x0ctwo\x13", b"Saved")
+    # Draft may show '?' until input goes idle. Check the final update.
+    if b"2 of 2" not in before:
+        guest.wait(b"2 of 2")
+    guest.send(b"\x11")
+    opened = guest.shell("ep folio.doc", TITLE)
+    assert b"Helvetica" in opened and b"Page break" in opened, opened[-400:]
+    guest.send(b"\x11")
+
+
 def smoke(guest):
     """Edit a Word file, then check the backup and both output formats."""
     opened = guest.shell("ep letter.doc", b"Ctrl+F  Search")
-    assert b"Style" in opened and b"F1  Keys" in opened, opened[-400:]
+    assert b"Page 1 of " in opened and b"Style" in opened and b"F1  Keys" in opened, opened[-400:]
     guest.send(b"Added \x13", b"Saved")
     opened = guest.send(b"\x1bb", b"F2  Draft")
-    assert b"Layout" in opened and b"Page 1 of " in opened, opened[-400:]
+    assert b"Layout" in opened, opened[-400:]
     guest.send(b"Preview\x10", b"Print Preview")
     # Returning from preview repaints even unchanged status digits.
     opened = guest.send(b"q", b"F2  Draft")
@@ -227,7 +245,7 @@ def text_features(guest):
     """Reopen a styled word, edit around hidden letters and check UTF-8."""
     menu, right, down = b"\x1bj", b"\x1b[C", b"\x1b[B"
     hide = b"\x1bd" + b"\t"*7 + b" \r"
-    toggle = menu + right + down*14 + b"\r" + b"\t"*4 + b" \r"
+    toggle = menu + right*2 + b"e" + b"\t"*4 + b" \r"
     guest.shell("ep format.doc", TITLE)
     guest.send(b"\x02\x14\x15Together\x01\x1bd\t\t \r\x0b\x13", b"Saved")
     guest.send(b"\x11")
@@ -247,8 +265,8 @@ def text_features(guest):
     guest.send("☃".encode(), b"unavailable")
     guest.send(b"\x11")
 
-    add = menu + right*4 + down*6 + b"\r"
-    jump = menu + right*3 + down*7 + b"\r\t"
+    add = menu + right*3 + b"m"
+    jump = menu + right + b"b\t"
     guest.shell("ep marks.doc", TITLE)
     guest.send(b"First\rSecond\x071\r" + add + b"start\r\x072\r" + add + b"finish\r\x13", b"Saved")
     guest.send(b"\x071\r" + jump, b"Bookmarks")
@@ -260,7 +278,7 @@ def text_features(guest):
 
 def annotations(guest):
     """Tab cycles through stamp choices. A second note inherits the first."""
-    menu = b"\x1bj" + b"\x1b[C"*4 + b"\x1b[B"*5 + b"\r"
+    menu = b"\x1bj" + b"\x1b[C"*3 + b"a"
     guest.shell("ep stamp.doc", TITLE)
     guest.send(b"First" + menu + b"AB\t\t\t\rRecord one" + menu + b"\x13", b"Saved")
     guest.send(b"Second" + menu + b"\rRecord two" + menu + b"\x13", b"Saved")
@@ -270,15 +288,16 @@ def annotations(guest):
 
 def ruler_and_contents(guest):
     """Move an existing stop and renew a list with page numbers turned off."""
-    right, insert = b"\x1b[C", b"\x1bj" + b"\x1b[C"*4
-    heading = insert + b"\x1b[B"*11 + b"\r"
-    contents = insert + b"\x1b[B"*13 + b"\r"
+    right, insert = b"\x1b[C", b"\x1bj" + b"\x1b[C"*3
+    heading = insert + b"e"
+    contents = insert + b"c"
     guest.shell("ep lists.doc", TITLE)
     guest.send(b"\x1bf", b"Tab Pick")
     guest.send(right*9 + b"r\r\x1b[17~\t" + right*3 + b"d\r", b"D")
     guest.send(b"Chapter one\rBody\x13", b"Saved")
     guest.send(b"\x11")
     opened = guest.shell("ep lists.doc", TITLE)
+    opened += guest.send(b"\x1bj" + right*2 + b"r", b"2----+")
     assert b"1--D-+" in re.sub(rb"\x1b\[[0-9;]*m", b"", opened), opened[-400:]
     guest.send(heading + b"1\r", b".c.")
     guest.send(contents, b"At cursor")
@@ -426,7 +445,7 @@ def preferences(guest):
     guest.send(b"omega\x13", b"Saved")
     guest.send(b"\x11")
     guest.shell("ep look.doc", TITLE)
-    guest.send(b"\x1bj\x1b[C" + b"\x1b[B"*14 + b"\r", b"Text colors")
+    guest.send(b"\x1bj" + b"\x1b[C"*2 + b"e", b"Text colors")
     # Spaces, Amber, start in Layout, save preferences now.
     guest.send(b" " + b"\t"*5 + b"    \t \t \r", b"Saved preferences.")
     guest.send(b"\x11")
@@ -444,6 +463,7 @@ def test(args, seed):
             guest.put(name + ".txt", content)
         try:
             guest.boot()
+            interface(guest)
             smoke(guest)
             text_features(guest)
             annotations(guest)

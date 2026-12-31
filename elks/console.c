@@ -20,12 +20,13 @@
 #include <termios.h>
 #include <unistd.h>
 #include "proof.h"
+#include "pages.h"
 #include "paths.h"
 #include <sys/stat.h>
 #include <sys/time.h>
 
-enum { WIDTH = 79, ROWS = 25, BODY = 78 };
-static int last_row = 22;
+enum { WIDTH = 79, ROWS = 25, BODY = 77 };
+static int last_row = 22, thumb, thumb_end, wide;
 static int graphics, overtype;
 int interactive, local_pc;
 Editor ed;
@@ -35,6 +36,8 @@ LineBreaker layout;
 static TextLine current;
 static uint32_t previous[ROWS];
 static Sheets *pages;
+static Pages draft;
+static PagePoint here, points[32];
 static const Sheet *page;
 static const SheetPiece *caret;
 static int paged, shift, first_row, inset;
@@ -139,6 +142,10 @@ static void saved_row(int y) {
 /* On real CGA, the important case is one new letter on one line. */
 static void paint(int y) {
     int x = 0, end = WIDTH, last = -1;
+    if (y >= FIRST && y <= last_row) {
+        row[WIDTH-1] = y == FIRST ? '^' : y == last_row ? 'v' : ' ';
+        ink[WIDTH-1] = y == FIRST || y == last_row || (y >= thumb && y < thumb_end) ? TITLE : TRACK;
+    }
     while (x < end && screen[y][x] == row[x] && colors[y][x] == ink[x]) ++x;
     if (x == end) return;
     while (screen[y][end-1] == row[end-1] && colors[y][end-1] == ink[end-1]) --end;
@@ -311,6 +318,7 @@ static int locate(int changed, uint32_t from) {
 static void forget_page(void) {
     sheets_free(pages);
     pages = NULL;
+    draft.reached.page = 0;
     page = NULL;
     caret = NULL;
     shift = first_row = 0;
@@ -488,7 +496,7 @@ static void ruler(void) {
     paint(2);
 }
 
-static int ruler_click;
+static int ruler_click, show_ruler;
 
 /* One stop per undo step. Tab picks up an existing stop, including its
    exact twip position and leader. Arrows move it by tenths of an inch. */
@@ -500,6 +508,7 @@ int ruler_tab(int *v) {
     int count = tab_stops(bytes,length,stops);
     int i = -1, x = ruler_click ? ruler_click : cx-shift;
     int first = pan-shift+1, last = pan-shift+BODY-1;
+    show_ruler = 1;
     if (ruler_click) {
         int c;
         ruler_click = 0;
@@ -568,42 +577,184 @@ int ruler_tab(int *v) {
     }
 }
 
-/* Draft has no page map. Keep typing cheap by reporting the visible row
-   there and only the known pages in Layout. */
+/* Count Draft rows with the upstream page rules, including keeps, breaks,
+   spacing and section parity. Keep just 32 starting points. The work
+   after a long jump is interruptible even if the cursor is near EOF. */
+static void count_draft(int n) {
+    PagePoint *p = &draft.reached;
+    while (n-- && (!draft.total || !here.page)) {
+        TextLine l = line_from(&draft.breaker,p->place);
+        int part;
+        if (!(draft.lines_since++ % 16)) points[draft.known++ % 32] = *p;
+        for (part = -rows_above(&l); part <= rows_below(&l); ++part) {
+            pages_enter_row(&draft,&l,part,p);
+            if (!part && l.start == current.start) here = *p;
+            pages_leave_row(&draft,&l,part,p);
+        }
+        if (l.final || l.next <= p->place) {
+            draft.total = p->page;
+            draft.is_settled = 1;
+            break;
+        }
+        p->place = l.next;
+    }
+}
+
+/* Resume at the nearest known line on a backwards move. */
+static void draft_position(int changed) {
+    int i;
+    if (changed || !draft.reached.page) {
+        pages_begin(&draft,&doc);
+        memset(points,0,sizeof points);
+        here.page = 0;
+    }
+    if (here.page && here.place == current.start) return;
+    here.page = 0;
+    if (draft.reached.place > current.start || draft.is_settled) {
+        draft.reached.place = draft.reached.used = draft.is_settled = 0;
+        draft.reached.page = 1;
+        for (i=0; i<32; ++i)
+            if (points[i].place <= current.start && points[i].place > draft.reached.place)
+                draft.reached = points[i];
+    }
+    if (draft.reached.place == current.start) count_draft(1);
+}
+
+/* A question mark means the idle count hasn't reached that place yet. */
+static char *known(char *out, unsigned n) {
+    if (n) return decimal(out,n);
+    strcpy(out,"?");
+    return out+1;
+}
+
+/* Keep the positions stable when the total gains another digit. */
 static void status(void) {
-    char text[STYLE_NAME_ROOM];
+    char text[STYLE_NAME_ROOM], *end;
     size_t length;
     const uint8_t *bytes = format_bytes(PARAGRAPH_FORMATS,current.format,&length);
     int code = length ? bytes[0] >> 1 : NORMAL_STYLE;
+    unsigned folio = paged ? page->number : here.page;
+    unsigned total = paged ? sheets_known(pages) : draft.total;
     blank(BAR);
-    if (paged) {
-        unsigned total = sheets_known(pages);
-        char *end;
-        strcpy(text,"Page ");
-        end = decimal(text+5,page->number);
-        strcpy(end," of ");
-        end = decimal(end+4,total < page->number ? page->number : total);
-        if (!sheets_all_certain(pages)) strcpy(end,"+");
-        label(1,text,BAR);
-    } else label(1,"Draft",BAR);
-    label(21,paged ? "| Line" : "| Row",BAR);
-    decimal(text,paged ? caret->row : cy-FIRST+1);
-    label(28,text,BAR);
-    label(34,"Col",BAR);
+    strcpy(text,"Page ");
+    end = known(text+5,folio);
+    strcpy(end," of ");
+    end = known(end+4,paged && total < folio ? folio : total);
+    if (paged && !sheets_all_certain(pages)) strcpy(end,"+");
+    label(1,text,BAR);
+    label(20,"| Line",BAR);
+    known(text,paged ? caret->row : here.page ? here.used+1 : 0);
+    label(27,text,BAR);
+    label(33,"Col",BAR);
     decimal(text,cx-shift+1);
-    label(38,text,BAR);
-    label(45,"Style",BAR);
+    label(37,text,BAR);
+    label(43,paged ? "Layout" : "Draft",BAR);
+    label(51,"Style",BAR);
     if (code < NORMAL_STYLE || code >= NORMAL_SECTION_STYLE) code = NORMAL_STYLE;
     style_name(code,text);
     if (!*text) decimal(text,code);
-    label(52,text,BAR);
-    label(75,graphics ? "CGA" : "TTY",BAR);
+    text[13] = 0;
+    label(57,"              v",BUTTON);
+    label(58,text,BUTTON);
+    label(75,ega ? "EGA" : graphics ? "CGA" : "TTY",BAR);
     paint(last_row+1);
     blank(TITLE);
-    label(1,message ? message : paged ?
+    wide = paged ? page->section.whole+2*SHEET_EDGE : current.page_width;
+    if (message) wide = 0;
+    if (wide > BODY) {
+        int x;
+        row[0] = '<';
+        row[WIDTH-1] = '>';
+        for (x=1; x<=BODY; ++x) {
+            int col = (x-1)*wide/BODY;
+            if (col < pan || col >= pan+BODY) ink[x] = TRACK;
+        }
+    } else label(1,message ? message : paged ?
         "Esc  Menus    F2  Draft    Ctrl+S  Save    Ctrl+F  Search" :
         "Esc  Menus    F1  Keys    Ctrl+S  Save    Ctrl+F  Search",TITLE);
     paint(last_row+2);
+}
+
+/* The ampersand marks the keyboard shortcut. A dash separates groups. */
+typedef struct { char name[26]; int action; } Item;
+static const Item __far file_items[] = {
+    {"&New               Ctrl+N",14},{"&Open...           Ctrl+O",15},
+    {"&Save              Ctrl+S",19},{"Save &As...        Ctrl+W",23},
+    {"Save as P&DF...",PDF_EXPORT},{"-",0},{"&Print to File...",PRINT_FILE},
+    {"Print Pre&view     Ctrl+P",16},{"-",0},{"E&xit              Ctrl+Q",17},{"",0}
+};
+static const Item __far edit_items[] = {
+    {"&Undo              Ctrl+Z",26},{"Re&do              Ctrl+Y",25},{"-",0},
+    {"Cu&t               Ctrl+X",24},{"&Copy              Ctrl+C",3},{"&Paste             Ctrl+V",22},
+    {"Select &All        Ctrl+A",1},{"&Mark              Ctrl+K",11},{"-",0},
+    {"&Search...         Ctrl+F",6},{"Find &Next             F3",FIND_NEXT},
+    {"Find Pre&vious",FIND_PREVIOUS},{"&Replace...        Ctrl+R",18},
+    {"Replace A&ll...",REPLACE_ALL},{"Search &Options...",SEARCH_OPTIONS},
+    {"&Go To...              F5",GO_PAGE},{"Go to &Bookmark...",GOTO_MARK},{"",0}
+};
+static const Item __far view_items[] = {
+    {"&Layout / Draft        F2",TOGGLE_LAYOUT},{"&Printed Line Breaks",BREAKS},
+    {"&Ruler",SHOW_RULER},{"Show &Marks            F7",SHOW_ALL},
+    {"Pr&eferences...",VIEW_OPTIONS},{"",0}
+};
+static const Item __far insert_items[] = {
+    {"Page &Break        Ctrl+L",PAGE},{"Co&lumn Break",COLUMN},{"&Section Break...",SECTION},
+    {"Foot&note",FOOTNOTE},{"&File...",FILE_INSERT},{"Book&mark...",BOOKMARK},
+    {"&Delete Bookmark...",REMOVE_MARK},{"Page N&umbers...",PAGE_NUMBERS},{"-",0},
+    {"&Annotation...",ANNOTATION},{"&Picture...",PICTURE},{"C&haracter...      Ctrl+E",5},{"-",0},
+    {"Inde&x Entry...",MARK_ENTRY},{"&Index...",MAKE_INDEX},{"H&eading...",HEADING},
+    {"Table of &Contents...",MAKE_TOC},{"",0}
+};
+static const Item __far format_items[] = {
+    {"&Character...          F4",FONT},{"&Font",PICK_FONT},{"&Size",PICK_SIZE},
+    {"&Bold              Ctrl+B",2},
+    {"&Italic            Ctrl+T",20},{"&Underline         Ctrl+U",21},
+    {"&Paragraph...",PARAGRAPH},{"&Tabs...",TABS},{"Tabs on &Ruler         F6",RULER},
+    {"B&orders...",BORDER},{"S&ection / Columns...",COLUMNS},
+    {"&Margins...",MARGINS},{"&Header/Footer...",HEADER},{"Positio&n...",FRAME},
+    {"&Define Styles...",DEFINE_STYLE},{"App&ly Style...",APPLY_STYLE},
+    {"&Attach Style Sheet...",ATTACH},{"Detach Sheet (&X)",DETACH},{"",0}
+};
+static const Item __far utilities_items[] = {
+    {"&Word Count",WORD_COUNT},{"Overt&ype             Ins",OVERTYPE},{"-",0},
+    {"Go to &Paragraph   Ctrl+G",7},{"Go to &Line...",GO_LINE},{"&Note Link",OTHER_END},
+    {"&Top",TOP},{"&Bottom",BOTTOM},{"Previous W&ord",PREV_WORD},{"Next Wor&d",NEXT_WORD},
+    {"Previous Pa&ragraph",PREV_PARA},{"Ne&xt Paragraph",NEXT_PARA},{"-",0},
+    {"Align Le&ft",FLUSH_LEFT},{"&Center",CENTER},{"Align R&ight",FLUSH_RIGHT},
+    {"&Justify",JUSTIFY},{"",0}
+};
+static const Item __far help_items[] = {{"&Keys...               F1",HELP},{"&About...",ABOUT},{"",0}};
+static const Item __far *const commands[] = {
+    file_items,edit_items,view_items,insert_items,format_items,utilities_items,help_items
+};
+enum { MENUS = sizeof commands / sizeof *commands };
+static const unsigned char columns[] = {2,9,16,23,32,41,74};
+
+/* Estimate visible bytes from the row starts. The same bounded scale
+   works for tall Layout sheets without paginating the rest of the file. */
+static void scroll_bar(void) {
+    int track = last_row-FIRST-1, y, length;
+    uint32_t size = doc.length, first = top, visible;
+    if (paged) {
+        first = page->top + first_row;
+        size = page->top + page->height + 2;
+        visible = track+2;
+    } else {
+        visible = previous[last_row] == NONE ? size-first : previous[last_row]-first;
+    }
+    while (size > 0xffffffUL) { size >>= 4; first >>= 4; visible >>= 4; }
+    length = size && visible < size ? 1 + (int)(visible*(track-1)/size) : 0;
+    thumb = FIRST+1;
+    if (size > visible) {
+        if (first > size-visible) first = size-visible;
+        thumb += (int)(first*(track-length)/(size-visible));
+    }
+    thumb_end = thumb+length;
+    for (y=FIRST+1; y<last_row; ++y)
+        if (colors[y][WIDTH-1] != (y >= thumb && y < thumb_end ? TITLE : TRACK)) {
+            saved_row(y);
+            paint(y);
+        }
 }
 
 /* Draw only the visible draft. No full-document or per-paragraph allocation. */
@@ -617,6 +768,7 @@ void display(void) {
     int changed = edit_changes(&ed, &from, &behind);
     int first = FIRST;
     if (!paged || !page_locate(changed,from,behind)) first = locate(changed,from);
+    if (!paged) draft_position(changed);
     if (old_pan != pan || selected || mark != NONE) invalidate = 1;
     refresh = invalidate || changed || (paged && (old_page != page->index || old_first != first_row));
     if (painted && refresh) {
@@ -626,34 +778,47 @@ void display(void) {
     }
     edit_letter_values(&ed, pos, pos, values);
     blank(BAR);
-    label(1, "File  Edit  Format  Search  Insert  Help", BAR);
-    label(42, " Electric Platen ", TITLE);
-    label(60, *path ? path + (strlen(path) > 18 ? strlen(path)-18 : 0) : "Untitled", BAR);
-    if (edit_unsaved(&ed)) row[78] = '*';
+    label(2,"File   Edit   View   Insert   Format   Utilities",BAR);
+    label(74,"Help",BAR);
+    for (y=0; y<MENUS; ++y) ink[columns[y]] = HOT;
     paint(0);
-    blank(TITLE);
-    label(1, doc.text_form ? "Text" : "DOC", TITLE);
-    label(12, " Bold ", values[BOLD] ? BAR : TITLE);
-    label(20, " Italic ", values[ITALIC] ? BAR : TITLE);
-    label(30, " Underline ", values[UNDERLINE] || values[DOUBLE_UNDERLINE] ? BAR : TITLE);
+    blank(RIBBON);
     if (!doc.text_form) {
         char size[16];
-        int font = values[FONT_NUMBER];
-        label(43, font < 8 ? "Courier" : font < 16 ? "Helvetica" : "Times", TITLE);
+        int font = values[FONT_NUMBER], align = paragraph_shape(&layout,current.format)->alignment;
+        label(2,"Font",RIBBON);
+        label(8,"             v",BUTTON);
+        label(9,font < 8 ? "Courier" : font < 16 ? "Helvetica" : "Times",BUTTON);
+        label(25,"Size",RIBBON);
+        label(31,"          v",BUTTON);
         points_write(size, values[SIZE_HALF_POINTS] * 10);
-        label(54, size, TITLE);
+        label(32,size,BUTTON);
+        for (y=0; y<7; ++y) {
+            int x = y<4 ? 52+3*y : 66+4*(y-4);
+            int on = y<4 ? align == y : y==4 ? values[BOLD] : y==5 ? values[ITALIC] :
+                     values[UNDERLINE] || values[DOUBLE_UNDERLINE];
+            label(x,"   ",on ? CHOSEN : BUTTON);
+            row[x+1] = "<+>=BIU"[y];
+        }
     }
-    if (values[HIDDEN] == 1) label(9,"H",BAR);
-    if (paged) {
-        char folio[8];
-        decimal(folio,page->number);
-        label(5,folio,TITLE);
-    }
-    label(66,paged ? "Layout" : "Draft",TITLE);
-    if (mark != NONE) label(72, " Mark ", BAR);
-    else label(73, overtype ? "OVR" : "INS", TITLE);
+    label(44,doc.text_form ? "Text" : "DOC",RIBBON);
+    if (values[HIDDEN] == 1) label(48,"H",CHOSEN);
+    if (mark != NONE) label(44,"Mark",CHOSEN);
+    else if (overtype) label(44,"OVR",CHOSEN);
     paint(1);
-    ruler();
+    if (show_ruler) ruler();
+    else {
+        const char *name = strrchr(path,'/');
+        int x;
+        name = name ? name+1 : *path ? path : "Untitled";
+        if (strlen(name)>68) name += strlen(name)-68;
+        x = (WIDTH-strlen(name))/2;
+        blank(TITLE);
+        label(x,name,TITLE);
+        if (edit_unsaved(&ed)) row[x+strlen(name)+1] = '*';
+        label(76," x ",CLOSE);
+        paint(2);
+    }
     /* When a paragraph stops moving, later rows still have the same contents.
      * Never reuse an old row across a selection change, pan or open menu. */
     if (invalidate) first = FIRST;
@@ -685,6 +850,7 @@ void display(void) {
         }
         paint(y);
     }
+    scroll_bar();
     if (paged && graphics && refresh) {
         painted = layout_pictures(pages,page,first_row,1+inset-pan,path);
         old_page = page->index;
@@ -784,13 +950,18 @@ void overlay(int y, const char *left, const char *right, int chosen) {
     memset(row+14, ' ', 51);
     memset(ink+14, attr, 51);
     label(16, left, attr);
-    if (right) label(42, right, attr);
+    if (right) {
+        memset(ink+42,chosen ? BUTTON : RIBBON,21);
+        label(42,right,chosen ? BUTTON : RIBBON);
+    }
+    row[14] = row[64] = '|';
+    ink[14] = ink[64] = BAR;
     paint(y);
     flush();
     invalidate = 1;
 }
 
-/* A small scrolling input field in both displays. Typing replaces the
+/* A small scrolling input field in all displays. Typing replaces the
    suggested value. Arrow keys start editing it instead. */
 int field_input(int y, int left, int width, char *text, int capacity, int form) {
     int n = strlen(text), at_char = n, fresh = n != 0 && form != 3, first = 0;
@@ -812,9 +983,13 @@ int field_input(int y, int left, int width, char *text, int capacity, int form) 
         if (graphics) cga_cursor(x, y);
         else at(y, x);
         flush();
-        k = form == 1 || form == 4 ? mouse_key() : key();
+        k = mouse_key();
         if (graphics) cga_cursor(x, y);
         if (k == CLICK) {
+            if (form != 1 && form != 4) {
+                if (mouse_y == 12 && mouse_x >= 29 && mouse_x < 58) return mouse_x < 41;
+                if (mouse_y != y) continue;
+            }
             if (mouse_y != y) return CLICK;
             at_char = mouse_x-left+first;
             if (at_char < 0) at_char = 0;
@@ -855,11 +1030,12 @@ int field_input(int y, int left, int width, char *text, int capacity, int form) 
 
 /* A single-field prompt occupies the status line. */
 int entry(const char *caption, char *text, unsigned capacity, int form) {
-    int left = 2 + strlen(caption);
-    blank(BAR);
-    label(1, caption, BAR);
-    paint(last_row+1);
-    return field_input(last_row+1, left, WIDTH-left-1, text, capacity, form);
+    overlay(8,caption,NULL,1);
+    overlay(9,"",NULL,0);
+    overlay(10,"",NULL,0);
+    overlay(11,"",NULL,0);
+    overlay(12,"             [ Enter OK ]  [ Esc Cancel ]",NULL,1);
+    return field_input(10,16,47,text,capacity,form);
 }
 
 /* Keep paths, numeric choices and DOC metadata ASCII. */
@@ -872,97 +1048,112 @@ int query_prompt(const char *caption, char *text, unsigned capacity) {
     return entry(caption,text,capacity,5);
 }
 
-typedef struct { char name[17]; int action; } Item;
-static const Item __far file_items[] = {
-    {"New          ^N",14},{"Open...      ^O",15},{"Save         ^S",19},
-    {"Save As...   ^W",23},{"Print Preview ^P",16},{"Export PDF...",PDF_EXPORT},
-    {"Print to file...",PRINT_FILE},
-    {"Quit         ^Q",17},{"",0}
-};
-static const Item __far edit_items[] = {
-    {"Undo         ^Z",26},{"Redo         ^Y",25},{"Mark         ^K",11},{"Copy         ^C",3},
-    {"Cut          ^X",24},{"Paste        ^V",22},{"Select all   ^A",1},{"Top",TOP},{"Bottom",BOTTOM},
-    {"Overtype    Ins",OVERTYPE},{"Previous word",PREV_WORD},{"Next word",NEXT_WORD},
-    {"Previous para",PREV_PARA},{"Next para",NEXT_PARA},{"Draft view...",VIEW_OPTIONS},{"Layout/Draft F2",TOGGLE_LAYOUT},{"",0}
-};
-static const Item __far format_items[] = {
-    {"Bold         ^B",2},{"Italic       ^T",20},{"Underline    ^U",21},{"Left",FLUSH_LEFT},
-    {"Center",CENTER},{"Right",FLUSH_RIGHT},{"Justify",JUSTIFY},
-    {"Font...       F4",FONT},{"Paragraph...",PARAGRAPH},{"Tabs...",TABS},{"Borders...",BORDER},
-    {"Header/Footer...",HEADER},{"Margins...",MARGINS},{"Section/Columns",COLUMNS},
-    {"Style sheet...",ATTACH},{"Apply style...",APPLY_STYLE},{"Detach sheet",DETACH},{"Position...",FRAME},{"Define style...",DEFINE_STYLE},
-    {"Tabs on ruler F6",RULER},{"",0}
-};
-static const Item __far search_items[] = {
-    {"Find...      ^F",6},{"Next         F3",FIND_NEXT},{"Replace...   ^R",18},
-    {"Replace All...",REPLACE_ALL},{"Go to para   ^G",7},{"Go to line...",GO_LINE},
-    {"Word Count",WORD_COUNT},{"Go to bookmark",GOTO_MARK},{"Note link",OTHER_END},
-    {"Options...",SEARCH_OPTIONS},{"Previous",FIND_PREVIOUS},{"Go to...      F5",GO_PAGE},{"",0}
-};
-static const Item __far insert_items[] = {
-    {"Page break   ^L",PAGE},{"Column break",COLUMN},{"Section break...",SECTION},
-    {"Page numbers...",PAGE_NUMBERS},{"Footnote",FOOTNOTE},{"Annotation...",ANNOTATION},
-    {"Bookmark...",BOOKMARK},{"Delete bookmark",REMOVE_MARK},{"File...",FILE_INSERT},
-    {"Picture...",PICTURE},{"Index entry...",MARK_ENTRY},{"Heading...",HEADING},
-    {"Build index...",MAKE_INDEX},{"Build contents...",MAKE_TOC},{"Character... ^E",5},{"",0}
-};
-static const Item __far help_items[] = {{"Keys         F1",HELP},{"About",ABOUT},{"",0}};
-static const Item __far *const commands[] = {file_items,edit_items,format_items,search_items,insert_items,help_items};
-
-static const int columns[] = {1, 7, 13, 21, 29, 37};
-
-/* Match the six menu titles in the first row. */
+/* Match the titles, leaving blank space before Help inactive. */
 static int heading(void) {
-    int m = 5;
-    while (m && mouse_x < columns[m]) --m;
+    int m = MENUS-1;
+    while (m && mouse_x < columns[m]-1) --m;
     return m;
 }
 
-/* A pull-down occupies only a few rows. Repurpose the display cache when
- * changing menus so that the underlying document is restored on dismissal. */
+/* Restore the document between adjacent menus. Use the status hint line
+   for navigation so even the longest menu fits the CGA screen. */
 static int menu(int m) {
-    enum { MENUS = sizeof commands / sizeof *commands };
     int i = 0;
     for (;;) {
-        int j, n = 0, c, col = columns[m];
+        int j, n = 0, c, col = columns[m]-1, x;
         const Item __far *items = commands[m];
+        if (col > WIDTH-28) col = WIDTH-28;
+        saved_row(0);
+        for (x=columns[m]; x<WIDTH && row[x]!=' '; ++x) ink[x] = CHOSEN;
+        paint(0);
         while (items[n].name[0]) ++n;
         for (j = 0; j < n; ++j) {
             int attr = j == i ? CHOSEN : BAR;
+            const char __far *name = items[j].name;
             saved_row(j+1);
-            label(col, "                 ", attr);
-            {
-                int x;
-                for (x=0; x<16 && items[j].name[x]; ++x) row[col+1+x] = items[j].name[x];
+            memset(row+col,items[j].action ? ' ' : '-',28);
+            memset(ink+col,attr,28);
+            row[col] = row[col+27] = '|';
+            for (x=col+2; *name; ++x) {
+                if (*name == '&') {
+                    if (j != i) ink[x] = HOT;
+                    ++name;
+                }
+                row[x] = *name++;
             }
+            if (m == 2 && (j == 0 ? paged : j == 1 ? !typewriter : j == 2 ? show_ruler :
+                           j == 3 && view_settings.paragraph_marks)) row[col+1] = '*';
             paint(j+1);
         }
         invalidate = 1;
+        blank(TITLE);
+        label(1,"Left/Right Menu   Up/Down Choose   Enter Select   Esc Cancel",TITLE);
+        paint(last_row+2);
         if (!graphics) at(i+1, col);
         flush();
         c = mouse_key();
         if (c == DRAG) continue;
         if (c == CLICK) {
-            if (mouse_y == 0 && mouse_x < 42) {
+            if (mouse_y == 0) {
                 m = heading();
                 i = 0;
                 display();
                 continue;
             }
-            if (mouse_x < col || mouse_x >= col+17 || mouse_y < 1 || mouse_y > n) return 0;
+            if (mouse_x < col || mouse_x >= col+28 || mouse_y < 1 || mouse_y > n) return 0;
             return items[mouse_y-1].action;
         }
         if (c < 0 || c == 27 || c == MENU) return 0;
         if (c == 13 || c == 10) return items[i].action;
         if (c == HOME || c == END) i = c == HOME ? 0 : n-1;
-        else if (c == UP || c == DOWN) i = (i + (c == UP ? n-1 : 1)) % n;
-        else if (c == LEFT || c == RIGHT) {
+        else if (c == UP || c == DOWN) {
+            do i = (i + (c == UP ? n-1 : 1)) % n; while (!items[i].action);
+        } else if (c == LEFT || c == RIGHT) {
             m = (m + (c == LEFT ? MENUS-1 : 1)) % MENUS;
             i = 0;
             display();
         } else if (c > 0 && c < 27) return c;
-        else for (j = 0; j < n; ++j)
-            if (items[j].name[0] == c || items[j].name[0]+32 == c) return items[j].action;
+        else for (j = 0; j < n; ++j) {
+            const char __far *p = items[j].name;
+            while (*p && *p != '&') ++p;
+            if (*p && (p[1] | 32) == (c | 32)) return items[j].action;
+        }
+    }
+}
+
+/* The compact ribbon lists cover the built-in faces and common sizes.
+   F4 also accepts a typed half-point size. */
+static int drop_list(int face, int value) {
+    static const char *const fonts[] = {"Courier","Helvetica","Times"};
+    static const unsigned char sizes[] = {8,9,10,11,12,14,16,18,20,24,28,36,48,72};
+    int count = face ? 3 : sizeof sizes, x = face ? 8 : 31, width = face ? 14 : 11;
+    int i, active = 0;
+    for (i=0; i<count; ++i)
+        if (face ? value/8 == i : sizes[i]*2 == value) active = i;
+    invalidate = 1;
+    for (;;) {
+        int k;
+        for (i=0; i<count; ++i) {
+            int color = i == active ? CHOSEN : BAR;
+            char text[12];
+            saved_row(i+2);
+            memset(row+x,' ',width);
+            memset(ink+x,color,width);
+            if (!face) points_write(text,sizes[i]*20);
+            label(x+1,face ? fonts[i] : text,color);
+            paint(i+2);
+        }
+        if (!graphics) at(active+2,x);
+        flush();
+        k = mouse_key();
+        if (k == CLICK) {
+            if (mouse_x < x || mouse_x >= x+width || mouse_y < 2 || mouse_y >= count+2) return MIXED;
+            active = mouse_y-2;
+        } else if (k == UP || k == DOWN) {
+            active = (active+(k == UP ? count-1 : 1))%count;
+            continue;
+        } else if (k != 10 && k != 13) return MIXED;
+        return face ? active*8 : sizes[active]*2;
     }
 }
 
@@ -978,7 +1169,11 @@ static int style(int k, uint32_t a, uint32_t b) {
     } else {
         int old[LETTER_PROPERTIES], prop = k == 2 ? BOLD : k == 20 ? ITALIC : UNDERLINE;
         edit_letter_values(&ed, a, b, old);
-        values[prop] = old[prop] != 1;
+        if (k == PICK_FONT || k == PICK_SIZE) {
+            prop = k == PICK_FONT ? FONT_NUMBER : SIZE_HALF_POINTS;
+            values[prop] = drop_list(k == PICK_FONT,old[prop]);
+            if (values[prop] == MIXED) return EDIT_NOTHING;
+        } else values[prop] = old[prop] != 1;
         return edit_format_letters(&ed, pos, a, b, values);
     }
 }
@@ -1025,7 +1220,7 @@ static int save_file(int as) {
         return 0;
     }
     strcpy(path, name);
-    if (doc.text_form != old_form) { lines_begin(&layout, &doc); invalidate = 1; }
+    if (doc.text_form != old_form) { draft.reached.page = 0; lines_begin(&layout, &doc); invalidate = 1; }
     sync();
     edit_saved(&ed);
     message = "Saved";
@@ -1134,9 +1329,30 @@ static void press_text(void) {
 
 /* Hit-test against the same line and tab calculations used for the caret. */
 static int click(int k) {
-    static int selecting;
+    static int selecting, scrolling;
     int x = mouse_x, y = mouse_y;
-    if (k == CLICK) selecting = y >= FIRST && y <= last_row;
+    if (y == last_row+2 && wide > BODY && (k == CLICK || (!selecting && !scrolling))) {
+        selecting = scrolling = 0;
+        if (!x || x == WIDTH-1) return x ? RIGHT : LEFT;
+        pos = walk(&current,(x-1)*wide/BODY,0);
+        goal = -1;
+        edit_cursor_moved(&ed);
+        return 0;
+    }
+    if (k == CLICK) {
+        selecting = y >= FIRST && y <= last_row;
+        scrolling = selecting && x == WIDTH-1;
+        if (scrolling) {
+            selecting = 0;
+            return y == FIRST ? UP : y == last_row ? DOWN :
+                   y < thumb ? PRIOR : y >= thumb_end ? NEXT : 0;
+        }
+    } else if (scrolling) {
+        if (y <= FIRST+1) return TOP;
+        if (y >= last_row-1) return BOTTOM;
+        jump_to(line_containing(&layout, doc.length/(last_row-FIRST-2)*(y-FIRST-1)));
+        return 0;
+    }
     if (selecting && k == DRAG && (y < FIRST || y > last_row)) {
         if (mark == NONE) mark = pos;
         move_to(y < FIRST ? UP : DOWN);
@@ -1155,16 +1371,21 @@ static int click(int k) {
         if (k == CLICK) press_text();
         edit_cursor_moved(&ed);
     } else if (k == CLICK) {
-        if (!y && x < 42) return MENU;
+        if (!y && (x < 51 || x >= 73)) return MENU;
         if (y == 1) {
-            if (x >= 12 && x < 18) return CTRL('B');
-            if (x >= 20 && x < 28) return CTRL('T');
-            if (x >= 30 && x < 41) return CTRL('U');
-            if (x >= 43 && x < 65) return FONT;
-            if (x >= 66 && x < 72) return TOGGLE_LAYOUT;
-            if (x >= 73) return OVERTYPE;
+            static const int align[] = {FLUSH_LEFT,CENTER,FLUSH_RIGHT,JUSTIFY};
+            if (x >= 44 && x < 49) return OVERTYPE;
+            if (doc.text_form) return 0;
+            if (x < 42) return x < 23 ? PICK_FONT : PICK_SIZE;
+            if (x >= 52 && x < 64) return align[(x-52)/3];
+            if (x >= 66 && x < 69) return CTRL('B');
+            if (x >= 70 && x < 73) return CTRL('T');
+            if (x >= 74 && x < 77) return CTRL('U');
         }
-        if (y == 2 && !doc.text_form && x-1+pan > shift) {
+        if (y == last_row+1 && x >= 51 && x < 72) return APPLY_STYLE;
+        if (y == last_row+1 && x >= 43 && x < 49) return TOGGLE_LAYOUT;
+        if (y == 2 && !show_ruler && x >= 76) return CTRL('Q');
+        if (y == 2 && show_ruler && !doc.text_form && x-1+pan > shift) {
             ruler_click = x-1+pan-shift;
             return RULER;
         }
@@ -1317,6 +1538,15 @@ static void run(void) {
             continue;
         }
         if (graphics) cga_cursor(1+cx-pan, cy);
+        while (!paged && !draft.is_settled && (!draft.total || !here.page) && !pending()) {
+            unsigned before = here.page;
+            count_draft(4);
+            if (draft.is_settled || here.page != before) {
+                status();
+                if (!graphics) at(cy,1+cx-pan);
+                flush();
+            }
+        }
         k = mouse_key();
         if (graphics) cga_cursor(1+cx-pan, cy);
         message = NULL;
@@ -1359,8 +1589,10 @@ static void run(void) {
         case CTRL('P'): case PDF_EXPORT: case PRINT_FILE: paper_command(k); continue;
         case CTRL('S'): case CTRL('W'): save_file(k == CTRL('W')); continue;
         case OVERTYPE: overtype = !overtype; edit_cursor_moved(&ed); continue;
-        case SHOW_ALL: case SEARCH_OPTIONS: case VIEW_OPTIONS:
-            if (k == SHOW_ALL) {
+        case SHOW_RULER: show_ruler = !show_ruler; continue;
+        case BREAKS: case SHOW_ALL: case SEARCH_OPTIONS: case VIEW_OPTIONS:
+            if (k == BREAKS) view_settings.printed_breaks = !view_settings.printed_breaks;
+            else if (k == SHOW_ALL) {
                 int all = view_settings.spaces && view_settings.tabs &&
                           view_settings.paragraph_marks && view_settings.hidden_text;
                 view_settings.spaces = view_settings.tabs =
@@ -1420,6 +1652,7 @@ static void run(void) {
             break;
         case CTRL('V'): result = edit_paste(&ed,&pos,a,b); break;
         case CTRL('B'): case CTRL('T'): case CTRL('U'):
+        case PICK_FONT: case PICK_SIZE:
         case CENTER: case FLUSH_LEFT: case FLUSH_RIGHT: case JUSTIFY:
             result = style(k,a,b); keep = 1; break;
         case 8: case 127: case DEL: case CTRL('D'):
@@ -1460,7 +1693,7 @@ static void run(void) {
             if (keep || k == REPLACE_ALL) invalidate = 1;
             lines_begin(&layout, &doc);
             if (layout.hides_hidden && k >= 32 && k < 127 && pos && omitted(pos-1))
-                message = "Typing hidden text. See Edit, Draft view.";
+                message = "Typing hidden text. See View, Preferences.";
             if (top) top = line_containing(&layout, top > pos ? pos : top);
         }
     }
@@ -1472,9 +1705,10 @@ int main(int argc, char **argv) {
     const char *name, *destination = NULL;
     const char *problem = NULL, *notice = NULL;
     int job = 0, ok = 0;
-    if (argc >= 2 && !strcmp(argv[1],"-g")) {
+    if (argc >= 2 && (!strcmp(argv[1],"-g") || !strcmp(argv[1],"-ega"))) {
         graphics = 1;
-        last_row = CGA_LAST;
+        ega = argv[1][1] == 'e';
+        if (!ega) last_row = CGA_LAST;
         ++argv;
         --argc;
     }
@@ -1491,7 +1725,7 @@ int main(int argc, char **argv) {
     if (argc > (job ? 3 : 2) || *name == '-' || strlen(name) >= PATH_CAP ||
         (job && !*name) || (job && job != CTRL('P') && !destination) ||
         (destination && (graphics || strlen(destination) >= PATH_CAP)))
-        problem = "Usage: ep [-g] [file]\r\n       ep [-g] -p file\r\n       ep -p file new.pdf|new.prn\r\n       ep -i|-t file.doc new.doc";
+        problem = "Usage: ep [-g|-ega] [file]\r\n       ep [-g|-ega] -p file\r\n       ep -p file new.pdf|new.prn\r\n       ep -i|-t file.doc new.doc";
     else if (!destination && (tcgetattr(0,&saved) || !isatty(1))) problem = "Requires an 80x25 console.";
     else if (!store_open(4) || !formats_open()) problem = "Not enough memory.";
     else if (!(ok = load_file(name,!job))) problem = message;
@@ -1517,7 +1751,7 @@ int main(int argc, char **argv) {
         raw.c_cc[VTIME] = 0;
         signal(SIGHUP,stop); signal(SIGTERM,stop); signal(SIGINT,stop);
         if (!tcsetattr(0,TCSANOW,&raw)) {
-            if (graphics && !cga_open()) problem = "CGA requires a free local tty1 in 80-column color text mode.";
+            if (graphics && !cga_open()) problem = "Graphics need a matching adapter and free tty1 in 80-column color mode.";
             else {
                 if (!graphics) send_text("\033[0m\033[2J");
                 if (job) problem = paper(job,graphics,path,NULL);

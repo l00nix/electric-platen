@@ -16,7 +16,7 @@ enum { UP = 256, DOWN, RIGHT, LEFT, HOME, END, DEL, PRIOR, NEXT, MENU, HELP,
        MARK_ENTRY, HEADING, MAKE_INDEX, MAKE_TOC, ATTACH, APPLY_STYLE, DETACH, PICTURE,
        PDF_EXPORT, PRINT_FILE, OVERTYPE, PREV_WORD, NEXT_WORD, PREV_PARA, NEXT_PARA,
        FIND_PREVIOUS, CLICK, DRAG, TOGGLE_LAYOUT, ABOUT, DEFINE_STYLE, GO_PAGE,
-       BAD_LETTER, BACK_TAB, RULER, DROP, SHOW_ALL };
+       BAD_LETTER, BACK_TAB, RULER, DROP, SHOW_ALL, SHOW_RULER, BREAKS, PICK_FONT, PICK_SIZE };
 
 extern Editor ed;
 extern LineBreaker layout;
@@ -64,6 +64,7 @@ extern int mouse_x, mouse_y, ruler_drag;
 void mouse_start(int last);
 void mouse_end(void);
 int mouse_key(void);
+int pending(void);
 void pointer(int on);
 
 #endif

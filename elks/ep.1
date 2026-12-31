@@ -3,10 +3,10 @@
 ep - Electric Platen word processor for ELKS
 .SH SYNOPSIS
 .B ep
-[-g] [file]
+[-g|-ega] [file]
 .PP
 .B ep
-[-g] -p file
+[-g|-ega] -p file
 .PP
 .B ep
 -p file new.pdf|new.prn
@@ -16,25 +16,25 @@ ep - Electric Platen word processor for ELKS
 .SH DESCRIPTION
 Edit Word for DOS .doc or plain .txt files. Word for Windows
 and DOCX are unsupported.
-Allow 256 KiB in suitable blocks. If short try env ep file.doc.
+Allow 263 KiB in suitable blocks. If short try env ep file.doc.
 On 512 KiB without networking try exec env ep file.doc.
 This replaces the shell. Quitting returns to login.
 .SH DISPLAY
-Text mode has 20 lines. The PC uses color, remote terminals use
-ANSI styles. On tty1 in 80-column color mode, ep -g gives 16
-lines of 640 by 200 monochrome CGA with bold, italic and underline.
-Quitting restores text mode.
+Text (default) has 20 lines. PCs use color, terminals ANSI styles.
+On tty1 in 80-column color mode, -g uses CGA (640x200, 16 lines)
+and -ega uses EGA (640x350, 20 lines). Both draw bold, italic and
+underline. Quit to restore text mode.
 .PP
-F2 swaps Draft and editable Layout. Both use fixed cells.
-The status bar counts visible rows in Draft and lines on a page
-in Layout. A + after the page count means more may follow.
+F2 swaps Draft and Layout. Both use fixed cells. Draft counts page
+and line while idle (? pending). Layout shows + for a partial total.
+View, Ruler replaces the filename with tab stops.
 F7 toggles marks and hidden text. Search and single-letter deletion
 skip hidden text when off. Deleting a selection includes it.
-In Edit, Draft view sets marks, line breaks, colors and startup view.
+View, Preferences sets marks, breaks, colors and startup view.
 Save choices now writes $HOME/epview.cfg.
 .PP
 Ctrl-P previews. PgUp/PgDn turn pages, Home/End jump to first/last.
-Arrows pan. In CGA, W toggles page width and + or - zooms.
+Arrows pan. In graphics, W toggles width and + or - zooms.
 Esc returns to editing.
 .SH KEYS
 F1 shows help. Esc or F10 opens menus.
@@ -50,11 +50,11 @@ terminals that send it.
 .PP
 Ctrl-E opens the character grid. Use arrows or type
 128 to 255 and press Enter. DOC uses code page 437 or 850.
-PC text uses 437. CGA draws both.
+PC text uses 437. Graphics draw both.
 Remote terminals use UTF-8.
 .PP
-Ctrl-F finds, F3 repeats and Ctrl-R replaces. Search also offers
-Replace All, Word Count and bookmarks. Ctrl-G goes to a paragraph.
+Ctrl-F finds, F3 repeats and Ctrl-R replaces. Edit has Replace All.
+Utilities has Word Count. Ctrl-G goes to a paragraph.
 F5 takes a page, S2 for section 2, F1 for footnote 1 or A3 for
 annotation 3.
 .SH FORMATTING
@@ -87,8 +87,8 @@ FAT replacement is not atomic. After an interruption check the
 backup and epsavNNN.tmp files before saving.
 .SH MOUSE
 For a Microsoft serial mouse export MOUSE_PORT=/dev/ttyS1,
-using a free port. If set, MOUSE_TYPE must be ms. Click menus,
-lists and options. Drag to select or double-click a word.
+using a free port. If set, MOUSE_TYPE must be ms. Click the ribbon or scroll bars.
+Drag to select or double-click a word.
 .SH LIMITS
 Use ASCII filenames. Check page layout in PDF.
 .SH AUTHOR

@@ -1,20 +1,22 @@
 # Open Watcom medium model, native ELKS libc. Three code segments, a far
-# data segment for caches and tables, and the usual data, heap and stack.
+# segment for caches, tables and preview, and the usual data, heap and stack.
 HOSTCC ?= cc
 WCC = owcc
 EP = build/elks
 CORE = document memory store formats word_open text_open scan utf8 codepage \
        properties paragraph_extras sections styles style_sheet style_lookup \
        hidden_text entries insert picture_file search word_count \
-       edit word_save style_files lines paper_lines lists sheets print_pages \
+       edit word_save style_files lines pages paper_lines lists sheets print_pages \
        print_strokes picture_image pdf_file
 CONSOLE = console mouse browse tools settings screen_cga keys paths attached \
           metrics proof output
 OBJECTS = $(addprefix $(EP)/,$(addsuffix .obj,$(CORE) $(CONSOLE)))
 HEADERS = $(wildcard src/*.h elks/*.h) elks/Makefile
+# Limit inlining to small routines. Three near-64K code blocks would
+# prevent loading on a fragmented console with ktcp running.
 CFLAGS = -mcmodel=m -bnone -march=i86 -std=c99 -fsigned-char -msoft-float \
          -fno-stack-check -fnostdlib -Wc,-zm -Wc,-zev -Wc,-zls -Wc,-x -Wc,-wcd=303 \
-         -Os -D__ELKS__ -Ielks -Isrc -I$(EP) -I$(TOPDIR)/libc/include \
+         -Os -Wc,-oe=13 -D__ELKS__ -Ielks -Isrc -I$(EP) -I$(TOPDIR)/libc/include \
          -I$(TOPDIR)/elks/include -I$(TOPDIR)/libc/include/watcom
 LDFLAGS = -bos2 -s -Wl,option -Wl,dosseg -Wl,option -Wl,start=_start \
           -Wl,option -Wl,nodefaultlibs -Wl,option -Wl,stack=5632 \
@@ -45,8 +47,13 @@ $(EP)/ep: $(OBJECTS) $(LIBC) elks/calls.py
 
 $(addprefix $(EP)/,$(addsuffix .obj,$(CORE))): $(EP)/%.obj: src/%.c $(HEADERS) | $(EP)
 	$(WCC) -c $(CFLAGS) -o $@ $<
-$(addprefix $(EP)/,$(addsuffix .obj,$(CONSOLE))): $(EP)/%.obj: elks/%.c $(HEADERS) | $(EP)
+$(addprefix $(EP)/,$(addsuffix .obj,$(filter-out proof,$(CONSOLE)))): $(EP)/%.obj: elks/%.c $(HEADERS) | $(EP)
 	$(WCC) -c $(CFLAGS) -o $@ $<
+
+# WLINK packs private, paragraph-aligned FAR_DATA segments together.
+$(EP)/proof.obj: elks/proof.c $(HEADERS) elks/calls.py | $(EP)
+	$(WCC) -c $(CFLAGS) -o $@ $<
+	python3 elks/calls.py --preview $@
 
 $(EP)/metrics.h: elks/metrics.py printers/pdf.epf | $(EP)
 	python3 $^ > $@

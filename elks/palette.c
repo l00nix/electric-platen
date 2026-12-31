@@ -14,9 +14,9 @@ int main(void) {
     static const int parts[] = {COLOR_PAGE, COLOR_BOLD, COLOR_ITALIC, COLOR_UNDERLINE,
         COLOR_STRIKE, COLOR_DOUBLE_UNDERLINE, COLOR_MENU, COLOR_RIBBON, COLOR_RULER,
         COLOR_MENU_CHOSEN, COLOR_COMBINED};
-    /* Keep the original ELKS theme for the PPC LCD and serial consoles. */
+    /* Use the ELKS page colors and distinguish title, guide and active item. */
     static const unsigned char original[] = {
-        0x17,0x1f,0x1e,0x1b,0x1d,0x1b,0x70,0x0f,0x13,0x0f,0x1f
+        0x17,0x1f,0x1e,0x1b,0x1d,0x1b,0x70,0x3f,0x13,0x0f,0x1f
     };
     Palette p;
     int i;

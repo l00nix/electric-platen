@@ -1,4 +1,4 @@
-/* Small keyboard forms shared by text and monochrome CGA. Values are
+/* Keyboard and mouse forms shared by text and both graphics modes. Values are
    applied through the upstream editor in one undo step per dialog. */
 #include "commands.h"
 #include "properties.h"
@@ -136,7 +136,7 @@ static const Field __far *const forms[] = {
     letters,paragraphs,tabs,borders,headers,frame,margins,columns,numbers,finding,viewing,index_fields,contents_fields
 };
 static const char *const titles[] = {"Font","Paragraph","Tab stops","Borders","Header or footer",
-                                     "Position (arrows or inches)","Margins and paper","Section and columns","Page numbers","Search options","Draft view","Index","Table of contents"};
+                                     "Position (arrows or inches)","Margins and paper","Section and columns","Page numbers","Search options","Preferences","Index","Table of contents"};
 
 /* Font numbers are the three families in the upstream PDF description. */
 static int choice_index(const Field __far *f, long value) {
@@ -203,7 +203,7 @@ static long cycle(const Field __far *f, long old, int back) {
    Nothing reaches the document until Enter is pressed. */
 static int form(int k, long *values, int omit_last) {
     const Field __far *fields = forms[k-FONT];
-    const char *hint = "Tab Move  Arrows Choose  Enter OK  Esc Cancel";
+    const char *hint = "Tab Move  Arrows Choose   [Enter OK] [Esc Back]";
     int count = 0, active = 0, start, i;
     while (fields[count].label[0]) ++count;
     count -= omit_last;
@@ -316,6 +316,10 @@ unsigned char scheme;
 /* Convert an editor cell into one of the PC color pairs from the host. */
 int scheme_ink(int color) {
     int part = 0, pair;
+    if (color >= HOT) {
+        static const unsigned char special[] = {0x74,0x1f,0x70,0x4f,0x70};
+        return special[color-HOT];
+    }
     if (!scheme && color == SELECTED) return 0x70;
     if (color >= BAR) part = color - BAR + 6;
     else if (color && color != SELECTED) {

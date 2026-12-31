@@ -99,6 +99,17 @@ static int motion(unsigned char byte) {
     return changed && (buttons & 32) ? DRAG : 0;
 }
 
+/* Let Draft count a few more lines only while both inputs are idle. */
+int pending(void) {
+    fd_set inputs;
+    struct timeval now = {0,0};
+    if (stopped || next_byte != received) return 1;
+    FD_ZERO(&inputs);
+    FD_SET(0,&inputs);
+    if (port >= 0) FD_SET(port,&inputs);
+    return select(port >= 0 ? port+1 : 1,&inputs,NULL,NULL,&now) != 0;
+}
+
 /* Draw the pointer only while waiting. Commands, prompts and the paper
    engine continue to read the ordinary keyboard stream. */
 int mouse_key(void) {

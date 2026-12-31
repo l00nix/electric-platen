@@ -1,4 +1,4 @@
-/* Monochrome 640x200 CGA for the local ELKS console. */
+/* 640x200 CGA and 640x350 planar EGA for the local ELKS console. */
 #include "screen_cga.h"
 #include <sys/ioctl.h>
 #include <linuxmt/ntty.h>
@@ -27,16 +27,36 @@ int pc_console(void) {
     return 1 + in.st_rdev-console.st_rdev;
 }
 
+int ega;
+static int planes = -1;
+
+/* On a CGA BIOS the EGA information call leaves BL unchanged. */
+static unsigned memory_code(void);
+#pragma aux memory_code = "mov ax,1200h" "mov bx,0ff10h" "int 10h" "xor bh,bh" \
+    value [bx] modify [ax cx dx];
+
+/* Write a graphics controller index and its data in one bus operation. */
+static void controller(unsigned reg);
+#pragma aux controller = "mov dx,3ceh" "out dx,ax" parm [ax] modify [dx];
+
+/* Restore ordinary monochrome writes for paper and cursor operations. */
+void paper_ink(void) {
+    if (ega && planes != -1) {
+        controller(1);
+        planes = -1;
+    }
+}
+
 /* Never change the local screen for a serial or remote terminal. */
 int cga_open(void) {
-    if (pc_console() != 1 || ioctl(0, DCGET_GRAPH, (void *)0) != 0) return 0;
+    if (pc_console() != 1 || (ega && memory_code() > 3) || ioctl(0, DCGET_GRAPH, (void *)0) != 0) return 0;
     previous_mode = video(0x0f00);
     if (previous_mode != 2 && previous_mode != 3) {
         ioctl(0, DCREL_GRAPH, (void *)0);
         return 0;
     }
-    video(6);
-    if (video(0x0f00) == 6) return 1;
+    video(ega ? 0x10 : 6);
+    if (video(0x0f00) == (ega ? 0x10 : 6)) return 1;
     cga_close();
     return 0;
 }
@@ -342,56 +362,121 @@ const unsigned char __far *cga_shape(unsigned ch) {
 /* CGA alternates even and odd scanlines between two 8 KiB banks. */
 static Video cell(int x, int y) {
     int extra = y < FIRST ? 0 : y <= CGA_LAST ? y-FIRST : CGA_LAST-FIRST+1;
+    if (ega) return (Video)0xa0000000UL + y*1120 + x;
     return (Video)0xb8000000UL + 320*y + 80*extra + x;
 }
 
-/* Each cell takes one byte per scanline. The body has a dedicated
- * underline with one blank scanline on either side. */
+/* Use set/reset for planes common to both colors. The remaining planes
+   get the shape or its inverse. Each pair has one color a subset of the
+   other, so EGA needs just one write per scanline. */
+static unsigned ega_ink(int attr) {
+    static const unsigned char pairs[] = {0x70,0x3f,0x1b,0x0f,0x74,0x1f,0x70,0x4f,0x70};
+    int pair = attr >= BAR ? pairs[attr-BAR] : (attr & SELECTED) ? 0x70 :
+               (attr & BRIGHT) ? 0x1f : 0x17;
+    int bg = pair >> 4, fg = pair & 15;
+    if (planes != pair) {
+        controller((bg & fg) << 8);
+        controller(((15 ^ bg ^ fg) << 8) | 1);
+        planes = pair;
+    }
+    return fg < bg ? 255 : 0;
+}
+
+/* Share the glyph and decoration work. CGA uses alternate banks. EGA
+   repeats the stems to fill 14 scans and reserves two for underlines. */
 void cga_draw(int x, int y, unsigned ch, int attr) {
-    const unsigned char __far *glyph = cga_shape(ch);
+    static const unsigned char __far arrows[][7] = {
+        {0,0,31,14,4,0,0}, {4,14,21,4,4,4,4}, {4,4,4,4,21,14,4}
+    };
+    const unsigned char __far *glyph;
+    int ui = attr;
     Video dest = cell(x,y);
-    unsigned char mask;
+    unsigned mask = 0;
     int i;
-    if (attr >= BAR) attr = attr == BAR ? SELECTED : attr == CHOSEN ? BRIGHT : NORMAL;
-    mask = (attr & SELECTED) ? 255 : 0;
+    if (ega) mask = ega_ink(attr);
+    if (attr >= BAR) {
+        if (!ega && (attr == BAR || attr == TRACK || attr == BUTTON || attr == HOT || attr == CLOSE)) mask = 255;
+        attr = (attr == CHOSEN || attr == HOT || attr == CLOSE) ? BRIGHT : NORMAL;
+    } else if (attr & SELECTED) mask = 255;
+    /* Most cells in a repaint are spaces. Skip font and style work on
+       the PPC512 and advance down both banks at once. */
+    if (!ega && ch == ' ' && !(attr & (UNDER|DOUBLE_LINE|STRIKETHROUGH))) {
+        for (i = y >= FIRST && y <= CGA_LAST ? 5 : 4; i; --i) {
+            *dest = mask;
+            dest[8192] = mask;
+            dest += 80;
+        }
+        return;
+    }
+    if (ui == BUTTON && ch == 'v' && (x == 21 || x == 41 || x == 71)) glyph = arrows[0];
+    else if (ui == TITLE && x == 78 && (ch == '^' || ch == 'v')) glyph = arrows[ch == '^' ? 1 : 2];
+    else glyph = cga_shape(ch);
+    if (ega) { *dest = mask; dest += 80; }
     for (i = 0; i < 7; ++i) {
         unsigned bits = glyph[i] << 2;
         if (attr & EMPHASIS) {
             if (i < 3) bits >>= 1;
             else if (i >= 5) bits <<= 1;
         }
+        /* Give the 14-scan EGA capitals and ordinary letters a wider
+           middle. Leave room on both sides for a sloping stroke. */
+        if (ega && !(attr & EMPHASIS)) bits = ((bits & 0x70) << 1) | (bits & 0x1c);
         if (attr & BRIGHT) bits |= bits >> 1;
         if (i == 3 && (attr & STRIKETHROUGH)) bits = 255;
         *dest = bits ^ mask;
-        dest += (i & 1) ? 80-8192 : 8192;
+        if (ega) {
+            dest += 80;
+            if (i > 0 && i < 6 && i != 3) {
+                *dest = bits ^ mask;
+                dest += 80;
+            }
+        } else dest += (i & 1) ? 80-8192 : 8192;
     }
-    *dest = (attr & DOUBLE_LINE ? 255 : 0) ^ mask;
-    if (y >= FIRST && y <= CGA_LAST) {
-        dest += 80-8192;
-        *dest = (attr & UNDER ? 255 : 0) ^ mask;
-        dest[8192] = (attr & DOUBLE_LINE ? 255 : 0) ^ mask;
+    if (ega) {
+        if (attr & DOUBLE_LINE) dest[-80] = 255 ^ mask;
+        *dest = mask;
+        dest[80] = (attr & (UNDER|DOUBLE_LINE) ? 255 : 0) ^ mask;
+    } else {
+        *dest = (attr & DOUBLE_LINE ? 255 : 0) ^ mask;
+        if (y >= FIRST && y <= CGA_LAST) {
+            dest += 80-8192;
+            *dest = (attr & UNDER ? 255 : 0) ^ mask;
+            dest[8192] = (attr & DOUBLE_LINE ? 255 : 0) ^ mask;
+        }
     }
 }
 
-/* A reversible insertion bar also works over selected or underlined text. */
-void cga_cursor(int x, int y) {
+/* Watcom can elide a discarded far read even through a volatile pointer.
+   The read MUST load the four latches before the hardware XOR write. */
+static void xor_planes(Video dest, unsigned char bits);
+#pragma aux xor_planes = "mov ah,es:[bx]" "mov es:[bx],al" parm [es bx] [al] modify [ah];
+
+/* Hardware XOR restores every plane, even across a colored button. */
+static void toggle(int x, int y, const unsigned char *shape) {
     Video dest = cell(x,y);
     int i;
-    for (i = 0; i < 4; ++i) {
-        *dest ^= 0x80;
-        dest[8192] ^= 0x80;
-        dest += 80;
+    if (ega) {
+        paper_ink();
+        controller(0x1803);
     }
+    for (i=0; i<(ega && !shape ? 12 : 8); ++i) {
+        unsigned char bits = shape ? shape[i] : 128;
+        if (ega) {
+            xor_planes(dest,bits);
+            dest += 80;
+        } else {
+            *dest ^= bits;
+            dest += (i & 1) ? 80-8192 : 8192;
+        }
+    }
+    if (ega) controller(3);
 }
 
-/* Toggle a contrasting arrow without saving a rectangle of video memory. */
+/* Show or erase the insertion bar. */
+void cga_cursor(int x, int y) { toggle(x,y,0); }
+
+/* Show or erase the pointer without saving a rectangle. */
 void cga_pointer(int x, int y) {
-    Video dest = cell(x,y);
     static const unsigned char arrow[8] = {128,192,224,240,248,224,176,24};
-    int i;
-    for (i=0; i<8; i+=2) {
-        *dest ^= arrow[i];
-        dest[8192] ^= arrow[i+1];
-        dest += 80;
-    }
+    toggle(x,y,arrow);
 }
