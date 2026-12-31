@@ -64,7 +64,7 @@ static int nearby(void *document, const char *name, char *path, size_t room, int
     size_t i, prefix = slash ? (size_t)(slash-(const char *)document)+1 : 0;
     struct stat st;
     int pass;
-    if (!dot || dot == name || (sheet ? strcasecmp(dot,".sty") : (strcasecmp(dot,".pcx") && strcasecmp(dot,".scr"))) ||
+    if (!dot || dot == name || (sheet && strcasecmp(dot,".sty")) ||
         strlen(name) > 14 || prefix + strlen(name) >= room || strpbrk(name,"/\\:")) return 0;
     memcpy(path,document,prefix);
     strcpy(path+prefix,name);

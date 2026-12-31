@@ -16,7 +16,7 @@ ep - Electric Platen word processor for ELKS
 .SH DESCRIPTION
 Edit Word for DOS .doc or plain .txt files.
 Word for Windows and DOCX are unsupported.
-Allow 280 KiB in suitable blocks plus arguments.
+Allow 281 KiB in suitable blocks plus arguments.
 If short try env ep file.doc. On 512 KiB without
 networking try exec env ep file.doc. This replaces
 the shell. Quitting returns to login.
@@ -36,7 +36,12 @@ single-letter deletion skip hidden text when off.
 Deleting a selection includes hidden text.
 View, Preferences sets bars, line numbers, marks,
 breaks, colors and startup view. Save choices now
-writes $HOME/epview.cfg.
+writes $HOME/epview.cfg. Edit text colors previews
+PC colors. Up/Down picks an item. PgDn shows more.
+Click a swatch or type a-p for ink, A-H for paper.
+Left/Right changes ink, Space cycles paper. S uses
+page colors for bold or underline. R resets an item.
+Enter saves colors. Esc restores previous colors.
 .PP
 Ctrl-P previews. PgUp/PgDn turn pages. Home/End
 jump to first/last. Arrows pan. In graphics, W
@@ -48,7 +53,12 @@ Tab moves ahead, Shift-Tab back. Esc cancels.
 Ctrl-N starts fresh, Ctrl-O opens, Ctrl-S saves,
 Ctrl-W saves as and Ctrl-Q quits. Tab lists
 bookmarks or moves between the name, files and
-folders. F2 changes the file filter.
+folders. Type a folder name to enter it.
+F2 changes the Open filter or Save As format.
+Save As adds .doc or .txt to a new bare name.
+An explicit .doc or .txt selects that format.
+Other endings stay as typed. Saving as text
+loses formatting and links.
 .PP
 Ins toggles overtype. F8 starts a selection.
 Move to extend it or press Esc to clear it.
@@ -68,7 +78,12 @@ Ctrl-F finds, F3 repeats and Ctrl-R replaces.
 Edit has Replace All. Utilities has Word Count.
 Ctrl-G or F5 takes a page number, P2 for paragraph
 2, S2 for section 2, F1 for footnote 1 or A3 for
-annotation 3.
+annotation 3. Pages follow the active view.
+Footnotes and annotations share numbers and
+restart each section. Repeat to find the next
+matching mark. High numbers go to the last match.
+A missing number within the range leaves the
+cursor in place.
 .SH FORMATTING
 In DOC, Ctrl-B, Ctrl-T and Ctrl-U toggle bold,
 italic and underline. Ctrl-K toggles strikeout
@@ -80,22 +95,37 @@ Format sets character, paragraph,
 tab, border, header, margin, frame, column and
 style properties.
 .PP
+Format, Tabs shows current stops. Use Move from
+to shift a stop. Set Stage another before Enter
+to add more edits. Enter with it off applies all
+as one undo step. Esc discards all staged stops.
 F6 edits one ruler stop. Tab picks a stop.
 Arrows move it. L C R D choose left, center,
 right or decimal. Enter sets, Del clears.
 Drag stops to move or drag off to remove.
-Keep .sty sheets and linked .pcx or .scr pictures
-beside the DOC. Style changes write a new sheet.
-Save the document to keep its link.
+.PP
+Keep sheets and pictures beside the DOC.
+Format, Define Styles, Change definition edits
+an attached style. Done accepts the changes.
+Save under a new .sty name to keep the old file.
+Replacing a shared sheet affects other documents.
+Undo changes the attachment in memory only.
+Keep the .sbk backup (.SBK on MINIX).
+Save the DOC to keep a new link.
 .PP
 F9 inserts a page break. Insert also adds sections,
-notes, bookmarks, files and pictures. Tab cycles
+notes, bookmarks, files and pictures. Picture
+links support seven DOC kinds. Only SCR and PCX
+render in graphics. Turn off Keep proportions to
+size width and height independently. Tab cycles
 annotation date and time. Mark entries or headings
 then build an index or contents list. Choose
 indent, page numbers and placement. Esc cancels.
 .SH OUTPUT
 File exports current edits. Esc cancels between
-pages. Printer Setup selects editing widths.
+pages. Printer Setup chooses built-in PDF or TTY
+fonts. PDF supports printed line breaks. TTY
+uses fixed widths. Unknown codes are preserved.
 -p previews a saved file or writes PDF or plain
 .prn output. Use -i to build an index or -t for
 contents in a new DOC copy. Use new filenames.

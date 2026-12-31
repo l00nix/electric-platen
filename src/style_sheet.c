@@ -29,7 +29,9 @@ typedef struct {
     size_t summary_length;
     int has_notes;                  /* 0 if the two below were left out: see details_shorten(). */
     uint8_t zero_keys[MOST_STYLES]; /* Imported keys with an embedded zero need their second byte retained. */
+#ifndef __ELKS__
     char warnings[WARNINGS_ROOM];
+#endif
 } SheetDetails;
 enum { SHORT_DETAILS = offsetof(SheetDetails, zero_keys) };
 
@@ -97,6 +99,12 @@ static int input_bytes(const Input *input, uint32_t place, void *destination, si
     return 1;
 }
 
+#ifdef __ELKS__
+/* The ELKS reader rejects these sheets before attachment. Keep the
+   same checks without a 2 KiB warning log in every working copy. */
+#define note_unknown(sheet,reason) ((sheet)->cannot_save = "Unsupported style sheet.")
+#define saving_problem(warning) (warning)
+#else
 /* Records each kind of unexplained content, retaining C++'s wording and order. */
 static void note_unknown(StyleSheet *sheet, const char *message) {
     SheetDetails *details = (SheetDetails *)sheet->details;
@@ -107,6 +115,7 @@ static void note_unknown(StyleSheet *sheet, const char *message) {
     memcpy(details->warnings + used, message, length + 1);
     sheet->cannot_save = details->warnings;
 }
+#endif
 
 /* Makes an owned empty sheet with default WordInfo values. */
 StyleSheet *style_sheet_empty(const char **problem) {
@@ -206,11 +215,19 @@ static void read_summary(StyleSheet *sheet, const Input *input, const uint8_t *h
     details->summary_length = used;
 }
 
+#ifdef __ELKS__
+/* One short console diagnostic for damaged STY records and tables. */
+#define sheet_damage(detail) "Damaged style sheet."
+#define page_problem(detail,page) sheet_damage(detail)
+#else
+#define sheet_damage(detail) (detail)
 /* Adds a page number to a damage report without allocating on an error path. */
 static const char *page_problem(const char *message, unsigned page) {
     static char text[96];
     strcpy(text, message); style_number_text(text + strlen(text), page); return text;
 }
+
+#endif
 
 /* Validates complete format pages and gives each record the run covering its first byte. */
 static int read_formats(StyleSheet *sheet, const Input *input, unsigned first, unsigned after, uint32_t text_end,
@@ -223,7 +240,7 @@ static int read_formats(StyleSheet *sheet, const Input *input, unsigned first, u
         unsigned count, run;
         input_bytes(input, (uint32_t)page_number * PAGE_SIZE, page, sizeof page);
         if (number32(page) != (any ? previous : PAGE_SIZE)) {
-            *problem = "Damaged Word file: formatting page starts at an unexpected text position"; return 0;
+            *problem = sheet_damage("Damaged Word file: formatting page starts at an unexpected text position"); return 0;
         }
         count = page[127];
         if (count > 20) { *problem = page_problem("Damaged Word file: formatting page ", page_number); return 0; }
@@ -245,7 +262,7 @@ static int read_formats(StyleSheet *sheet, const Input *input, unsigned first, u
                     if (!taken) length = 108;
                 }
             }
-            if (any && end <= previous) { *problem = "Damaged Word file: formatting out of order"; return 0; }
+            if (any && end <= previous) { *problem = sheet_damage("Damaged Word file: formatting out of order"); return 0; }
             previous = end; any = 1;
             if (length == 1 && page[place + 1] == 0) length = 0;
             while (record < sheet->count && PAGE_SIZE + (uint32_t)record * RECORD_SIZE < end) {
@@ -259,7 +276,7 @@ static int read_formats(StyleSheet *sheet, const Input *input, unsigned first, u
         }
         if (any && previous >= text_end) break;
     }
-    if (record < sheet->count) { *problem = "Damaged Word file: a style has no formatting"; return 0; }
+    if (record < sheet->count) { *problem = sheet_damage("Damaged Word file: a style has no formatting"); return 0; }
     return 1;
 }
 
@@ -282,14 +299,14 @@ StyleSheet *style_sheet_read(const char *path, const char **problem) {
     read_header(sheet, header); read_summary(sheet, &input, header);
     text_end = number32(header + HEADER_TEXT_END);
     if (text_end < PAGE_SIZE || text_end > input.length || (text_end - PAGE_SIZE) % RECORD_SIZE) {
-        *problem = "Damaged Word file: style sheet length"; goto failed;
+        *problem = sheet_damage("Damaged Word file: style sheet length"); goto failed;
     }
     count = (text_end - PAGE_SIZE) / RECORD_SIZE;
     if (count > MOST_STYLES) { *problem = "The style sheet has more than 1000 records."; goto failed; }
     character_page = (text_end + PAGE_SIZE - 1) / PAGE_SIZE;
     paragraph_page = number16(header + HEADER_PARAGRAPH_PAGE); after = number16(header + HEADER_NOTE_PAGE);
     if (paragraph_page < character_page || after < paragraph_page || (uint32_t)after * PAGE_SIZE > input.length) {
-        *problem = "Damaged Word file: style sheet tables"; goto failed;
+        *problem = sheet_damage("Damaged Word file: style sheet tables"); goto failed;
     }
     if (count) {
         sheet->styles = memory_resize(NULL, (size_t)count * sizeof *sheet->styles);
@@ -583,6 +600,7 @@ static void output_formats(Output *output, const StyleSheet *sheet, int letters)
     } while (number < sheet->count && !output->problem);
 }
 
+#ifndef __ELKS__
 /* Explains why saving an imported feature would lose information, as in C++. */
 static const char *saving_problem(const char *warning) {
     static char text[256];
@@ -592,6 +610,8 @@ static const char *saving_problem(const char *warning) {
     if (length > sizeof text - used - 1) length = sizeof text - used - 1;
     memcpy(text + used, warning, length); text[used + length] = 0; return text;
 }
+
+#endif
 
 /* Serializes header, records, format pages and a canonical summary. */
 static void output_sheet(Output *output, const StyleSheet *sheet) {
@@ -674,7 +694,11 @@ StyleSheet *style_sheet_change(const StyleSheet *sheet, const Style *style, int 
         memcpy(changed->details, sheet->details, sheet->details_length);
         ((SheetDetails *)changed->details)->has_notes = 1; /* It has the room for now. */
     }
+#ifdef __ELKS__
+    changed->cannot_save = sheet->cannot_save;
+#else
     if (sheet->cannot_save) changed->cannot_save = ((SheetDetails *)changed->details)->warnings;
+#endif
     if (count) {
         changed->styles = memory_resize(NULL, (size_t)count * sizeof *changed->styles);
         if (!changed->styles) { *problem = no_memory; goto failed; }
@@ -703,24 +727,14 @@ failed:
 }
 
 #ifdef __ELKS__
-/* Only create new sheets on ELKS. Do not depend on replacement rename
-   or a second directory entry on a FAT disk. */
-int style_sheet_write(const StyleSheet *sheet, const char *path, const char **problem) {
-    Output output;
-    output.file = -1;
-    output.length = 0;
-    output.problem = NULL;
+/* The ELKS save path owns the descriptor and needs the exact size
+   before reserving clusters for a FAT replacement. */
+const char *style_output(const StyleSheet *sheet, int file, uint32_t *written) {
+    Output output = {0};
+    output.file = file;
     output_sheet(&output,sheet);
-    if (output.problem) { *problem = output.problem; return 0; }
-    output.file = open(path,O_WRONLY|O_CREAT|O_EXCL,0666);
-    if (output.file < 0) { *problem = cannot_write; return 0; }
-    output.length = 0;
-    output_sheet(&output,sheet);
-    if (close(output.file)) output.problem = cannot_write;
-    if (output.problem) unlink(path);
-    sync();
-    *problem = output.problem;
-    return !*problem;
+    *written = output.length;
+    return output.problem;
 }
 #else
 /* Replaces the ending, considering DOS folder separators as well as host ones. */

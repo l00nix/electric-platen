@@ -17,6 +17,7 @@
 
 #ifdef __ELKS__
 #include "paths.h"
+#include "style_sheet.h"
 #define remove unlink
 #define fsync(fd) (sync(), 0)
 #elif defined(__WATCOMC__)
@@ -46,6 +47,9 @@ typedef struct {
 
 typedef struct {
     const Document *document;
+#ifdef __ELKS__
+    const StyleSheet *sheet;
+#endif
     const char *problem;   /* The first thing that went wrong, or NULL. */
     int file;
     uint32_t written;      /* The size of the file so far, with what is still in `bytes`. */
@@ -760,7 +764,7 @@ static const char *fat_replace(Writer *writer, const char *path, const char *nam
     end = strrchr(backup, '/');
     end = strchr(end ? end + 1 : backup, '.');
     if (!end) end = backup + strlen(backup);
-    strcpy(end, !strcmp(end, ".bak") ? ".bk1" : ".bak");
+    strcpy(end, writer->sheet ? ".sbk" : !strcmp(end, ".bak") ? ".bk1" : ".bak");
     /* Check the backup before dirtying any more FAT sectors. Reuse the
        input metadata and byte count. Repeated directory walks during
        async writeback can exhaust the kernel stack on ELKS 0.9.2. */
@@ -787,7 +791,7 @@ static const char *fat_replace(Writer *writer, const char *path, const char *nam
     if (unlink(path)) return cannot_write;
     if (fat_copy(name, path, writer->written, writer->bytes)) return NULL;
     if (!fat_copy(backup, path, old->st_size, writer->bytes))
-        return "Save failed. Recover the original from .bak (.bk1 for a .bak file).";
+        return writer->sheet ? "Save failed. Recover from .sbk." : "Save failed. Recover the original from .bak (.bk1 for a .bak file).";
     return cannot_write;
 }
 #endif
@@ -834,7 +838,7 @@ static const char *save(Writer *writer, const char *path, char *name, char *back
     int fat_sector;
     struct stat info;
 #endif
-    const char *loss = writer->document->cannot_save;
+    const char *loss = writer->document ? writer->document->cannot_save : NULL;
     if (loss && (!writer->document->text_form || writer->document->text_form & TEXT_LOST_LETTERS)) return loss;
 #ifdef __ELKS__
     {
@@ -866,7 +870,11 @@ static const char *save(Writer *writer, const char *path, char *name, char *back
 #endif
     if (writer->file < 0) return cannot_write;
     format_damage(); /* Damage seen earlier may have been in another document. */
-    write_file(writer);
+#ifdef __ELKS__
+    if (writer->sheet) writer->problem = style_output(writer->sheet,writer->file,&writer->written);
+    else
+#endif
+        write_file(writer);
     if (format_damage()) writer->problem = "Some of the formatting in the file is damaged.";
     if (store_failed()) fail(writer, cannot_write);
     if (close(writer->file) != 0) fail(writer, cannot_write);
@@ -885,7 +893,11 @@ static const char *save(Writer *writer, const char *path, char *name, char *back
             else if (*place == '.') extension = place;
         }
         if (!extension) extension = place;
-        strcpy(extension, ".BAK");
+#ifdef __ELKS__
+        if (writer->sheet) strcpy(extension, ".SBK");
+        else
+#endif
+            strcpy(extension, ".BAK");
         if (!strcmp(backup, path)) strcpy(extension, ".BK1");
         if (!store_rename_file(path, backup)) fail(writer, cannot_write);
         else if (!store_rename_file(name, path)) {
@@ -898,7 +910,11 @@ static const char *save(Writer *writer, const char *path, char *name, char *back
 }
 
 /* Writes a complete replacement before changing either the target or its backup. */
+#ifdef __ELKS__
+static int save_target(const Document *document, const StyleSheet *sheet, const char *path, int keep_old, const char **problem) {
+#else
 int word_save(const Document *document, const char *path, int keep_old, const char **problem) {
+#endif
     Writer *writer;
     char *name, *backup;
     writer = memory_resize(NULL, sizeof *writer);
@@ -908,6 +924,9 @@ int word_save(const Document *document, const char *path, int keep_old, const ch
     if (writer && name && backup) {
         memset(writer, 0, sizeof *writer);
         writer->document = document;
+#ifdef __ELKS__
+        writer->sheet = sheet;
+#endif
         *problem = save(writer, path, name, backup, keep_old);
     }
     memory_free(writer);
@@ -915,3 +934,18 @@ int word_save(const Document *document, const char *path, int keep_old, const ch
     memory_free(backup);
     return !*problem;
 }
+
+#ifdef __ELKS__
+/* Documents and sheets share the save transaction but have distinct
+   backup suffixes because they often share the same stem. */
+int word_save(const Document *document, const char *path, int keep_old, const char **problem) {
+    return save_target(document,NULL,path,keep_old,problem);
+}
+
+/* Without an explicit overwrite confirmation, require a new file. */
+int style_save(const StyleSheet *sheet, const char *path, int replace, const char **problem) {
+    int saved = save_target(NULL,sheet,path,replace,problem);
+    sync();
+    return saved;
+}
+#endif

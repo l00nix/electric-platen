@@ -4,6 +4,7 @@
 #include "edit.h"
 #include "lines.h"
 #include "entries.h"
+#include "style_sheet.h"
 
 #define CTRL(c) ((c) & 31)
 #define NONE 0xffffffffUL
@@ -11,9 +12,9 @@ enum { UP = 256, DOWN, RIGHT, LEFT, HOME, END, DEL, PRIOR, NEXT, MENU, HELP,
        CENTER, FLUSH_LEFT, FLUSH_RIGHT, JUSTIFY, TOP, BOTTOM,
        FIND_NEXT, REPLACE_ALL, WORD_COUNT, GO_LINE,
        PAGE, CHOOSE_BREAK, FONT, PARAGRAPH, TABS, BORDER, HEADER, FRAME,
-       MARGINS, COLUMNS, PAGE_NUMBERS, SEARCH_OPTIONS, VIEW_OPTIONS, INDEX_OPTIONS, CONTENTS_OPTIONS,
+       MARGINS, COLUMNS, PAGE_NUMBERS, SEARCH_OPTIONS, VIEW_OPTIONS, INDEX_OPTIONS, CONTENTS_OPTIONS, PICTURE, RUNNING,
        FOOTNOTE, ANNOTATION, OTHER_END, BOOKMARK, GOTO_MARK, REMOVE_MARK, FILE_INSERT,
-       MARK_ENTRY, HEADING, MAKE_INDEX, MAKE_TOC, ATTACH, APPLY_STYLE, DETACH, PICTURE,
+       MARK_ENTRY, HEADING, MAKE_INDEX, MAKE_TOC, ATTACH, APPLY_STYLE, DETACH,
        PDF_EXPORT, PRINT_FILE, OVERTYPE, PREV_WORD, NEXT_WORD, PREV_PARA, NEXT_PARA,
        FIND_PREVIOUS, CLICK, DRAG, TOGGLE_LAYOUT, ABOUT, DEFINE_STYLE, GO_PAGE,
        BAD_LETTER, BACK_TAB, RULER, DROP, SHOW_ALL, SHOW_RULER, BREAKS, PICK_FONT, PICK_SIZE,
@@ -29,10 +30,12 @@ int ask(const char *question);
 enum { PATH_CAP = 241 };
 int entry(const char *caption, char *text, unsigned capacity, int form);
 int list_move(int *row, int count);
-int file_prompt(const char *caption, char *path);
+int file_prompt(const char *caption, char *path, int *as_text);
 int prompt(const char *caption, char *text, unsigned capacity);
 void jump_to(uint32_t place);
 void display(void);
+void recolor(void);
+void swatches(int part);
 char *decimal(char *out, uint32_t n);
 void show_number(const char *what, uint32_t n);
 int search_command(int k);
@@ -40,17 +43,20 @@ void word_count(void);
 void manual(void);
 void go_to(int line);
 void go_to_text(const char *s, int line);
-int settings(int k);
+int settings(int k, Style *style);
+int action_list(const char *title, const char *const *items, int count);
 int ruler_tab(int *values);
 void options(int k);
 void load_view(void);
-extern unsigned char scheme;
+extern unsigned char tty_fonts;
+const char *font_label(int font, char *text);
 int scheme_ink(int color);
 int list_options(int index, ListLook *look);
 extern int match_case, whole_word, backwards;
 int insert_command(int k);
 int mark_entry(int k);
 int add_picture(char *document);
+int picture_options(const char *name, const char *file);
 int sheet_command(int k, char *document);
 const char *read_styles(char *document, const char *name, uint16_t *number);
 int choose_action(int command);

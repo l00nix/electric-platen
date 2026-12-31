@@ -48,5 +48,18 @@ int main(void) {
         puts("},");
     }
     puts("};");
+    /* One bit per ink/paper combination, using the DOS contrast rules. */
+    puts("static const uint16_t __far low_contrast[] = {");
+    for (i=0; i<8; ++i) {
+        static const unsigned char order[] = {0,4,2,6,1,5,3,7,8,12,10,14,9,13,11,15};
+        unsigned mask = 0;
+        for (j=0; j<16; ++j) {
+            PartColor pair = {order[j],order[i]};
+            if (color_hard_to_read(pair)) mask |= 1u<<j;
+        }
+        value(mask);
+        putchar(',');
+    }
+    puts("};");
     return ferror(stdout) != 0;
 }

@@ -38,9 +38,15 @@ StyleSheet *style_sheet_change(const StyleSheet *sheet, const Style *style, int 
 StyleSheet *style_sheet_keep(StyleSheet *sheet);       /* One use more. Returns it; NULL stays NULL. */
 void style_sheet_release(StyleSheet *sheet);           /* One use less, and none frees it. NULL is allowed. */
 
+#ifdef __ELKS__
+/* Feed the ELKS document save path, including FAT space checks and backup. */
+const char *style_output(const StyleSheet *sheet, int file, uint32_t *written);
+int style_save(const StyleSheet *sheet, const char *path, int replace, const char **problem);
+#else
 /* Keeps an old file as .BAK (or .BK1 if it is a .BAK itself), and writes the new one completely before it takes its place.
    Returns 0 and sets `problem`, with the old file as it was. */
 int style_sheet_write(const StyleSheet *sheet, const char *path, const char **problem);
+#endif
 
 const Style *style_find(const StyleSheet *sheet, int code);        /* NULL if the sheet hasn't got it, or is NULL. */
 const Style *style_find_key(const StyleSheet *sheet, const char *key); /* Capitals and small letters are the same. */

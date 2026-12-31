@@ -108,13 +108,14 @@ static void two(char *s, int v) {
 }
 
 /* Let the user type a path even when the folder cannot be listed. */
-int file_prompt(const char *caption, char *path) {
+int file_prompt(const char *caption, char *path, int *as_text) {
     static const char *const views[] = {"Documents","Word","Text","All files"};
     char folder[ROOM];
     Listing list;
     const char *slash = strrchr(path,'/');
     int page[2] = {0,0}, choice = 0, rescan = 1, pane = -1, append = 0;
-    int filter = *caption == 'O' || !strncmp(caption,"Save As",7) ? 0 : 3;
+    int save = *caption == 'S' || *caption == 'P';
+    int filter = as_text ? 1+*as_text : *caption == 'O' ? 0 : 3;
     size_t prefix = slash ? (size_t)(slash-path)+1 : 0;
     memcpy(folder,path,prefix);
     folder[prefix] = 0;
@@ -147,12 +148,23 @@ int file_prompt(const char *caption, char *path) {
             file_row(j+6,pane < 0 || j != choice ? 0 : pane ? 30 : 13,
                      list.dirs[j],list.files[j],size,date);
         }
-        overlay(14,"Show   F2  Change filter",views[filter],0);
-        dialog_end(15,"Tab  Next    Enter  Open    Esc  Cancel    PgUp/Dn  Page    Backspace  Up");
+        overlay(14,as_text ? "Type   F2  Change format" : "Show   F2  Change filter",views[filter],0);
+        dialog_end(15,save ? "Tab Next  Enter Save  Esc Cancel  PgUp/Dn Page  Backspace Up" :
+                           "Tab Next  Enter Open  Esc Cancel  PgUp/Dn Page  Backspace Up");
         if (pane < 0) {
             k = field_input(2,25,41,path,ROOM,append ? 7 : 6);
             append = 1;
-            if (k == 0 || k == 1) return k && *path;
+            if (!k) return 0;
+            if (k == 1 || (k == CLICK && mouse_y == 15 && mouse_x >= 42 && mouse_x < 52)) {
+                struct stat st;
+                if (!*path || stat(path,&st) || !S_ISDIR(st.st_mode)) return *path != 0;
+                prefix = strlen(path);
+                if (path[prefix-1] != '/') {
+                    if (prefix+1 >= ROOM) continue;
+                    strcat(path,"/");
+                }
+                k = 0;
+            }
             if (k == DOWN) k = 9;
             slash = strrchr(path,'/');
             prefix = slash ? (size_t)(slash-path)+1 : 0;
@@ -179,7 +191,13 @@ int file_prompt(const char *caption, char *path) {
         }
         if (k < 0 || k == 27) return 0;
         if (k == PICK_FONT) {
-            filter = (filter+1)%4;
+            if (as_text) {
+                char *dot = strrchr(path,'.');
+                *as_text = !*as_text;
+                filter = 1+*as_text;
+                if (dot && (!strcasecmp(dot,".doc") || !strcasecmp(dot,".txt")))
+                    strcpy(dot,*as_text ? ".txt" : ".doc");
+            } else filter = (filter+1)%4;
             page[1] = choice = 0;
             rescan = 1;
         } else if (k == 9 || k == BACK_TAB) {

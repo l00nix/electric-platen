@@ -1,7 +1,7 @@
 /* Share the real-mode far segment with the other dialogs and preview. */
 #pragma code_seg("EP_STYLES", "FAR_DATA")
-/* Named styles. Each edit creates a fresh sheet. Undo restores the old
-   attachment, leaving both versions available to other documents. */
+/* Each edit creates a private version. Undo restores the attachment in
+   memory. Replacing a shared file on disk requires explicit confirmation. */
 #include "style_files.h"
 #include <sys/stat.h>
 #include "commands.h"
@@ -60,7 +60,38 @@ static const Style *choose_style(const StyleSheet *sheet) {
     }
 }
 
-/* Capture the cursor formatting, write to a new file and attach it.
+/* Modify a private definition. Only Done can take these properties
+   to the sheet writer. Escape discards even previously accepted forms. */
+static int change_style(Style *style) {
+    static const char *const para[] = {"Done","Letters","Paragraph","Tabs","Borders","Frame","Header/Footer","Use cursor"};
+    static const char *const section[] = {"Done","Section","Margins","Numbering","Running positions","Use cursor"};
+    static const char *const letters[] = {"Done","Letters","Use cursor"};
+    static const int parts[] = {0,FONT,PARAGRAPH,TABS,BORDER,FRAME,HEADER};
+    static const int groups[] = {0,COLUMNS,MARGINS,PAGE_NUMBERS,RUNNING};
+    int kind = style_kind(style->code);
+    int count = kind == STYLE_OF_SECTIONS ? 6 : kind == STYLE_OF_LETTERS ? 3 : 8;
+    for (;;) {
+        int i = action_list("Change Style",kind == STYLE_OF_SECTIONS ? section :
+                            kind == STYLE_OF_LETTERS ? letters : para,count);
+        if (i < 0) return EDIT_NOTHING;
+        if (!i) return EDIT_DONE;
+        if (i == count-1) {
+            Style cursor;
+            message = style_at_cursor(&ed,pos,style->code,&cursor);
+            if (message) return EDIT_NOTHING;
+            style->letters = cursor.letters;
+            style->layout = cursor.layout;
+        } else {
+            int result = settings(kind == STYLE_OF_SECTIONS ? groups[i] : parts[i],style);
+            if (result < 0) {
+                ask(message ? message : "Cannot set these properties. Press a key.");
+                message = NULL;
+            }
+        }
+    }
+}
+
+/* Write the accepted style definition and attach the resulting sheet.
    An imported remark is left byte-for-byte intact when not replaced. */
 static int define_style(Attachment *a, char *document, int command) {
     const StyleSheet *sheet = styles_sheet(ed.document.shown_sheet);
@@ -71,7 +102,7 @@ static int define_style(Attachment *a, char *document, int command) {
     const char *slash = strrchr(document,'/');
     size_t prefix = slash ? (size_t)(slash-document)+1 : 0;
     struct stat st;
-    int code, k, remove;
+    int code, k, remove, replace;
     if (!sheet && *ed.document.style_sheet) {
         message = "Resolve the missing style sheet first.";
         return EDIT_NOTHING;
@@ -79,7 +110,7 @@ static int define_style(Attachment *a, char *document, int command) {
     k = choose_action(command);
     if (k < 0) return EDIT_NOTHING;
     remove = k == 'd';
-    if (remove || k == 'e') {
+    if (remove || k == 'e' || k == 'c') {
         previous = choose_style(sheet);
         if (!previous) return EDIT_NOTHING;
         code = previous->code;
@@ -91,19 +122,26 @@ static int define_style(Attachment *a, char *document, int command) {
     }
     if (remove) {
         if (style_in_use(&ed,code)) { message = "Style is in use."; return EDIT_NOTHING; }
-        if ((ask("Remove this definition from a new copy? Y/N") | 32) != 'y') return EDIT_NOTHING;
+        if ((ask("Remove this definition? Y/N") | 32) != 'y') return EDIT_NOTHING;
     } else {
-        message = style_at_cursor(&ed,pos,code,&style);
-        if (message) return EDIT_NOTHING;
-        if (previous) {
-            strcpy(style.key,previous->key);
-            style.remark_length = previous->remark_length;
-            memcpy(style.remark,previous->remark,sizeof style.remark);
+        if (k == 'c') style = *previous;
+        else {
+            message = style_at_cursor(&ed,pos,code,&style);
+            if (message) return EDIT_NOTHING;
+            if (previous) {
+                strcpy(style.key,previous->key);
+                style.remark_length = previous->remark_length;
+                memcpy(style.remark,previous->remark,sizeof style.remark);
+            }
+        }
+        if (command == DEFINE_STYLE && k != 'e') {
+            int result = change_style(&style);
+            if (result <= 0) return result;
         }
         if (!prompt("Style key (0 to 2 letters)",style.key,sizeof style.key) ||
             !prompt("Remark (blank keeps old)",text,sizeof text)) return EDIT_NOTHING;
     }
-    if (!prompt("New .sty beside DOC",a->name,15)) return EDIT_NOTHING;
+    if (!prompt("Save .sty beside DOC",a->name,15)) return EDIT_NOTHING;
     if (strpbrk(a->name,"/\\:") || strlen(a->name) < 5 ||
         strcasecmp(a->name+strlen(a->name)-4,".sty") || prefix+strlen(a->name) >= sizeof path) {
         message = "Use just the .sty filename.";
@@ -113,14 +151,16 @@ static int define_style(Attachment *a, char *document, int command) {
     strcpy(path+prefix,a->name);
     message = output_path(path,NULL);
     if (message) return EDIT_NOTHING;
-    if (!lstat(path,&st)) { message = "Choose a new output name."; return EDIT_NOTHING; }
+    replace = !lstat(path,&st);
+    if (replace && (ask("Replace shared STY and its backup? Undo cannot restore disk. Y/N")|32) != 'y')
+        return EDIT_NOTHING;
     if (!sheet) sheet = empty = style_sheet_empty(&message);
     if (!sheet) return EDIT_NOTHING;
     if (*text) message = style_set_remark(sheet,&style,text);
     changed = message ? NULL : style_sheet_change(sheet,remove ? NULL : &style,code,&message);
     style_sheet_release(empty);
     if (!changed) return EDIT_NOTHING;
-    if (!style_sheet_write(changed,path,&message)) {
+    if (!style_save(changed,path,replace,&message)) {
         style_sheet_release(changed);
         return EDIT_NOTHING;
     }

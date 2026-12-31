@@ -6,7 +6,6 @@
 #include "search.h"
 #include "codepage.h"
 #include "insert.h"
-#include "picture_file.h"
 #include "properties.h"
 #include "paths.h"
 #include "formats.h"
@@ -255,7 +254,7 @@ int insert_command(int k) {
     if (k == FILE_INSERT) {
         char file[241] = "";
         struct stat st;
-        if (!file_prompt("Insert File",file)) return EDIT_NOTHING;
+        if (!file_prompt("Insert File",file,NULL)) return EDIT_NOTHING;
         if (stat(file,&st) || !S_ISREG(st.st_mode)) {
             message = "Choose an existing regular file.";
             return EDIT_NOTHING;
@@ -278,28 +277,15 @@ int insert_command(int k) {
 
 /* Store a DOS-compatible link, keeping the original image on disk. */
 int add_picture(char *document) {
-    char file[260], name[16] = "", size[16] = "2in";
-    PictureFile picture;
-    int width;
-    int32_t height;
+    char file[260], name[15] = "";
     if (!*document || ed.document.text_form) {
         message = "Save as a .doc file beside the picture first.";
         return EDIT_NOTHING;
     }
-    if (!prompt("Picture beside DOC (.scr/.pcx)",name,sizeof name) || !*name) return EDIT_NOTHING;
-    if (!linked_picture(document,name,file,sizeof file) || !picture_read(&picture,file) ||
-        (picture.kind != picture_kinds[0] && picture.kind != picture_kinds[1]) ||
-        !picture.across || !picture.down) {
-        message = "Cannot read this SCR or PCX picture.";
-        return EDIT_NOTHING;
-    }
-    if (!prompt("Width (in/cm/pt)",size,sizeof size)) return EDIT_NOTHING;
-    if (!measurement_read(size,"in",&width) || width <= 0 || width > 31680 ||
-        !(height = ((long)width*picture.down+picture.across/2)/picture.across) || height > 31680) {
-        message = "Invalid picture size.";
-        return EDIT_NOTHING;
-    }
-    return insert_picture(&ed,&pos,begin(),finish(),name,picture.kind,width,height,&message);
+    if (!prompt("Picture beside DOC",name,sizeof name) || !*name) return EDIT_NOTHING;
+    if (linked_picture(document,name,file,sizeof file)) return picture_options(name,file);
+    message = "Cannot find this picture.";
+    return EDIT_NOTHING;
 }
 
 /* Add hidden Word marks in Draft. Marking and removing a heading work

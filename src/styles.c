@@ -14,7 +14,9 @@ static size_t sheet_count, sheet_room;
 typedef struct {
     uint16_t sheet, format; /* What was asked, */
     uint16_t shown;         /* and the format that it shows as. */
+#ifndef __ELKS__
     uint8_t kind, is_used;
+#endif
 } Answer;
 enum { ANSWERS = 128 };
 #ifdef __ELKS__
@@ -142,12 +144,20 @@ static unsigned shown_format(int kind, unsigned sheet, unsigned format) {
     const StyleSheet *styles = styles_sheet(sheet);
     CachedAnswer *answer = &answers[(format * 4 + (unsigned)kind + sheet * 7) % ANSWERS];
     if (!styles) return kind == LETTERS_OF_PARAGRAPH ? 0 : format;
-    if (!answer->is_used || answer->kind != kind || answer->sheet != sheet || answer->format != format) {
+    /* With a fixed sheet and format, each of the four kinds has a
+       different slot. Sheet 0 is unused. ELKS can omit two bytes. */
+    if (answer->sheet != sheet || answer->format != format
+#ifndef __ELKS__
+        || !answer->is_used || answer->kind != kind
+#endif
+    ) {
         answer->shown = (uint16_t)find_shown(kind, styles, format);
+#ifndef __ELKS__
         answer->kind = (uint8_t)kind;
+        answer->is_used = 1;
+#endif
         answer->sheet = (uint16_t)sheet;
         answer->format = (uint16_t)format;
-        answer->is_used = 1;
     }
     return answer->shown;
 }

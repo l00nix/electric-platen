@@ -121,8 +121,11 @@ class Guest:
 
     def shell(self, text, marker=SHELL):
         # Let the serial console finish switching back to shell input.
-        # Sending at the prompt byte can lose the first character in QEMU.
+        # QEMU may still drop the first byte after a busy FAT save.
+        # The shell ignores a leading space. Login needs the exact name.
         time.sleep(.05)
+        if text != "root":
+            text = " " + text
         return self.send(text.encode("ascii") + b"\r", marker)
 
     def boot(self):
@@ -188,6 +191,59 @@ def interface(guest):
     opened = guest.shell("ep folio.doc", TITLE)
     assert b"Helvetica" in opened and b"Page break" in opened, opened[-400:]
     guest.send(b"\x11")
+
+
+def destinations(guest):
+    """Draft and Layout disagree on NEWSLET. Compare with DOS 0.6.4."""
+    guest.shell("ep news.doc", b"Ctrl+F  Search")
+    guest.send(b"\x072\r", b"2 of ")
+    guest.send(b"\x071\r", b"Ctrl+F  Search")
+    guest.send(b"\x0799\r", b"Went to the last page.")
+    guest.send(b"\x0c", b"Ctrl+L  Draft")
+    guest.send(b"\x072\r", b"Went to the last page.")
+    guest.send(b"\x11")
+
+
+def save_names(guest):
+    """Normalize the output path before the overwrite and text-loss prompts."""
+    guest.shell("ep", TITLE)
+    guest.send(b"copy\x13copyqa\r", b"Saved")
+    guest.send(b"\x17letter\r", b"Replace existing file?")
+    guest.send(b"n\x17keep.raw\r", b"Saved")
+    guest.send(b"\x17\x1bb", b"Text")
+    guest.send(b"\x15plain\r", b"text loses")
+    guest.send(b"y", b"Saved")
+    guest.send(b"\x17again\r", b"Saved")
+    guest.send(b"\x17back.doc\r", b"Saved")
+    guest.send(b"\x11")
+
+
+def staged_changes(guest):
+    """Check atomic tab edits, picture sizes and explicit sheet replacement."""
+    fmt = b"\x1bj" + b"\x1b[C"*4
+    insert = b"\x1bj" + b"\x1b[C"*3
+    guest.shell("ep stops.doc", TITLE)
+    guest.send(b"one\ttwo\tthree\x13", b"Saved")
+    guest.send(fmt+b"t1"+b"\t"*5+b" \r", b'1"')
+    # The third word moves from column 16 to 26, with a nine-cell margin.
+    guest.send(b"2\r", b"\x1b[4;35H")
+    guest.send(b"\x1a", b"\x1b[4;25H")
+    guest.send(b"\x19\x13", b"Saved")
+    guest.send(fmt+b"t", b'Stops: 1" 2"')
+    guest.send(b"3"+b"\t"*5+b" \r", b'3"')
+    guest.send(b"\x1b\x11")
+    guest.shell("ep photo.doc", TITLE)
+    guest.send(b"photo\x13", b"Saved")
+    guest.send(insert+b"pchart.scr\r", b'3.75"')
+    guest.send(b"3\t", b'1.875"')
+    guest.send(b"\t\t \t\t2\r\x13", b"Saved")
+    guest.send(b"\x11")
+    guest.shell("ep format.doc", TITLE)
+    guest.send(b"sample"+fmt+b"a\r"+fmt+b"dc\x1b[B\rl\t \rdh9\rcustom\rformat.sty\r\x13", b"Saved")
+    guest.send(fmt+b"dc\x1b[B\rd\rupdated\rformat.sty\r", b"Replace shared STY")
+    guest.send(b"n"+fmt+b"dc\x1b[B\rd\rupdated\rformat.sty\r", b"Replace shared STY")
+    guest.send(b"y"+fmt+b"l", b"updated")
+    guest.send(b"\x1b\x11")
 
 
 def selection_and_size(guest):
@@ -506,6 +562,24 @@ def preferences(guest):
     opened = guest.shell("ep look.doc", TITLE)
     assert b"Layout" in opened and b"alpha.beta.omega" in opened, opened[:600]
     guest.send(b"\x1bg\x1b[18~\x11")
+    # Changing printer descriptions must preserve unknown stored codes.
+    guest.shell("ep folio.doc", TITLE)
+    guest.send(b"\x1bju \t\t \r", b"Printer fonts: TTY")
+    guest.send(b"\x11")
+    reopened = guest.shell("ep folio.doc", TITLE)
+    assert b"Unknown 8" in reopened
+    guest.send(b"\x1bb", b"Fixed 10 cpi")
+    guest.send(b"\x1b\x1bj" + b"\x1b[C"*2 + b"e", b"Edit text colors")
+    guest.send(b"\t"*12 + b" \t \r", b"Enter Save  Esc Cancel")
+    # Amber uses a black background. Black ink cannot be accepted.
+    guest.send(b"a\r", b"Same colors.")
+    guest.send(b"r\x1b[C \r", b"Saved preferences.")
+    guest.send(b"\x11")
+    guest.shell("ep folio.doc", TITLE)
+    guest.send(b"\x1bj" + b"\x1b[C"*2 + b"e" + b"\t"*11 + b" \t\t \r", b"Enter Save  Esc Cancel")
+    # Color OK must not commit the unsaved line number change above.
+    guest.send(b"\x1b[Bs\r", b"Saved preferences.")
+    guest.send(b"\x11")
 
 
 def test(args, seed):
@@ -513,11 +587,16 @@ def test(args, seed):
         guest = Guest(args, Path(tmp))
         data = originals(seed, args.files)
         guest.put("letter.doc", (ROOT / "demos/LETTER.DOC").read_bytes())
+        guest.put("news.doc", (ROOT / "demos/NEWSLET.DOC").read_bytes())
+        guest.put("chart.scr", (ROOT / "demos/CHART.SCR").read_bytes())
         for name, content in data.items():
             guest.put(name + ".txt", content)
         try:
             guest.boot()
             interface(guest)
+            destinations(guest)
+            save_names(guest)
+            staged_changes(guest)
             dialogs(guest)
             selection_and_size(guest)
             smoke(guest)
@@ -532,6 +611,16 @@ def test(args, seed):
         finally:
             guest.stop()
         check_smoke(guest)
+        cfg = guest.get("epview.cfg")
+        assert len(cfg) == 34 and cfg[:4] == b"EPV2" and cfg[10] & 64 and cfg[11] == 1
+        assert cfg[13] == 128 and not cfg[10] & 32
+        assert word_text(guest, "copyqa.doc") == b"copy"
+        assert guest.get("copyqa.doc") == guest.get("keep.raw")
+        assert guest.get("plain.txt") == guest.get("again.txt") == b"copy\r\n"
+        assert word_text(guest, "back.doc") == b"copy"
+        assert b'chart.scr;3";2";Capture' in word_text(guest, "photo.doc")
+        assert b"updated" in guest.get("format.sty")
+        assert b"custom" in guest.get("format." + ("sbk" if args.fat else "SBK"))
         assert word_text(guest, "moving.doc") == b"ONE +two!"
         assert word_text(guest, "sizes.doc") == b"smallbold"
         assert word_text(guest, "look.doc") == b"alpha beta omega"

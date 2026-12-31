@@ -405,6 +405,7 @@ int bookmark_delete(Editor *editor, uint32_t cursor, const char *name) { return 
 
 /* ---- Files ---- */
 
+#ifndef __ELKS__
 static char remark[200];
 
 /* Adds text to the remark for the user, as much as fits. */
@@ -414,6 +415,7 @@ static void say(const char *text) {
     memcpy(remark + used, text, count);
     remark[used + count] = 0;
 }
+#endif
 
 /* A style sheet's name without its folder. */
 static const char *sheet_name(const char *path) {
@@ -432,10 +434,15 @@ static int same_name(const char *one, const char *other) {
 /* Why a file that was opened can't be put into a document whole, or NULL. */
 static const char *why_not_whole(const Document *document) {
     if (document->text_form ? !(document->text_form & TEXT_LOST_LETTERS) : !document->cannot_save) return NULL;
+#ifdef __ELKS__
+    /* The ELKS status bar can show only one line. */
+    return "Cannot insert without losing text or formatting.";
+#else
     remark[0] = 0;
     say("This file has parts we can't keep, so it was not inserted:\n");
     say(document->cannot_save ? document->cannot_save : "letters that this code page hasn't got.");
     return remark;
+#endif
 }
 
 /* The mark that the last paragraph of a text needs once more text follows it. Empty if it needs none. */
@@ -482,11 +489,15 @@ int insert_file(Editor *editor, uint32_t *cursor, uint32_t from, uint32_t to, co
         result = insert_document(editor, cursor, from, to, source);
         if (result == EDIT_NOTHING) *problem = "The file is empty.";
         if (result == EDIT_DONE && *sheet && !same_name(sheet, "NORMAL.STY") && !same_name(sheet, sheet_name(editor->document.style_sheet))) {
+#ifdef __ELKS__
+            *problem = "Style sheet differs. Using this document's styles.";
+#else
             remark[0] = 0;
             say("The file uses styles from ");
             say(sheet);
             say(". Here they follow this document's styles.");
             *problem = remark;
+#endif
         }
     }
     editor_free(source);
