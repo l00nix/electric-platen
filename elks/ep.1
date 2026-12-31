@@ -1,0 +1,31 @@
+.TH EP 1
+.SH NAME
+ep - Electric Platen for the ELKS console
+.SH SYNOPSIS
+.B ep
+file.doc | file.txt
+.SH DESCRIPTION
+Edit one document on an 80 by 25 console. A new .doc uses Word for DOS
+format. Use .txt for plain text. Word for Windows and DOCX are unsupported.
+Use a writable MINIX directory. A save replaces the previous .BAK with
+the old file. Keep a separate copy of important documents.
+.SH KEYS
+F10 or Esc opens menus. Use arrows and Enter, Esc cancels.
+Home and End move within a line. Page Up and Page Down scroll.
+Ctrl-S saves and Ctrl-Q quits. Ctrl-Z undoes and Ctrl-Y redoes.
+Ctrl-K marks a selection. Move to extend it or press Esc to clear it.
+Ctrl-A selects all. Ctrl-X cuts, Ctrl-C copies and Ctrl-V pastes.
+Ctrl-D deletes forward.
+.PP
+In .doc files Ctrl-B, Ctrl-T and Ctrl-U toggle bold, italic and
+underline on a selection or on the next letters. Format sets paragraph
+alignment. Draft uses fixed cells and highlights for type styles.
+.SH LIMITS
+Use ASCII text. Other characters may display as question marks.
+No printer, mouse, external style sheets or graphical preview.
+Allow space for temporary files and undo history.
+.SH AUTHOR
+Original author: ZeroBaud. GPLv3 or later with attribution. No warranty.
+.SH SOURCE
+https://github.com/l00nix/electric-platen/tree/elks
+The package suffix identifies the source commit.

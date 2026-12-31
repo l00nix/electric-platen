@@ -5,6 +5,10 @@
 #include "store.h"
 #include "memory.h"
 
+#ifdef __ELKS__
+#include <sys/stat.h>
+#define remove unlink
+#endif
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -345,7 +349,10 @@ int store_failed(void) {
 
 /* 1 if two paths lead to the same file. */
 static int same_file(const char *first, const char *second) {
-#if defined(__WATCOMC__) || defined(__DJGPP__)
+#ifdef __ELKS__
+    struct stat a, b;
+    return !stat(first, &a) && !stat(second, &b) && a.st_dev == b.st_dev && a.st_ino == b.st_ino;
+#elif defined(__WATCOMC__) || defined(__DJGPP__)
     char full_first[LONGEST_PATH], full_second[LONGEST_PATH];
     return _fullpath(full_first, first, LONGEST_PATH) && _fullpath(full_second, second, LONGEST_PATH) &&
         stricmp(full_first, full_second) == 0;
@@ -459,8 +466,8 @@ int store_rename_file(const char *from, const char *to) {
     const int moved = exists ? open_with_path(to) : 0;
     const int renamed = open_with_path(from);
     if (moved && !move_aside(moved, to)) return 0;
-#if defined(__WATCOMC__) || defined(__DJGPP__)
-    if (exists && !moved && remove(to) != 0) return 0; /* DOS doesn't rename onto an existing file. */
+#if defined(__WATCOMC__) || defined(__DJGPP__) || defined(__ELKS__)
+    if (exists && !moved && remove(to) != 0) return 0; /* DOS and ELKS do not rename onto an existing file. */
 #endif
     if (rename_open(renamed, from, to)) return 1;
     if (moved && rename_open(moved, files[moved].path, to)) files[moved].is_temporary = 0;

@@ -1,3 +1,48 @@
+# Electric Platen for ELKS
+
+This branch ports [ZeroBaud's Electric Platen](https://github.com/ZeroBaud/electric-platen) 0.6.4 to a native 8086 ELKS process. It runs directly on an 80×25 ANSI console. It needs neither DOS nor a window server.
+
+![ELKS running the supplied LETTER.DOC in QEMU](elks/draft.png)
+
+### Try the development build
+
+Use the nightly channel on [the 8088retro EPT mirror](http://ept.8088retro.com/) with `REPO=http://ept.8088retro.com` in `/etc/ept.cfg`. Use a writable MINIX directory and test on copies. No stable package has been released.
+
+```sh
+ept install -n ep
+ep letter.doc
+```
+
+**F10** or **Esc** opens the menus. **Ctrl-S** saves and **Ctrl-Q** quits. **Ctrl-K** starts a selection. Use the arrow keys to extend it. Try **Ctrl-B** for bold. See `man ep` for [the full key list](elks/ep.1).
+
+- New `.doc` files use **Word for DOS** format. Use `.txt` for plain text. Keep a separate backup. Saving again replaces the previous `.BAK`. ELKS uses hard links for rename, so this build refuses to save on FAT.
+- Draft uses fixed-width cells and highlights for bold, italic and underline. Use ASCII input. Hidden text is visible. Word for Windows, DOCX, graphical page preview, external style sheets, printing, PDF and mouse control are outside this first port.
+- The editor uses the upstream piece table, undo history, formatting, Draft line breaking and file readers and writers. The compact ELKS interface replaces the desktop front end. It buffers 12 disk pages (6 KiB), uses a scratch file as edits accumulate and redraws changed cells.
+- The target is an Amstrad PPC512 with the expanded memory configuration. A stock 512 KiB system has not been tested.
+
+### Build and verify
+
+From the repository root, use a built [ELKS](https://github.com/ghaerr/elks) tree with its IA16 GCC and libc. The test build used ELKS commit `e1469b64`. Keep the ELKS tree path absolute.
+
+```sh
+export TOPDIR=/path/to/elks
+export PATH="$TOPDIR/elks/tools/bin:$TOPDIR/cross/bin:$PATH"
+make -f elks/Makefile
+make -f elks/Makefile ept
+```
+
+The executable is `build/elks/ep`. The test catalogue under `build/ept/nightly` contains only the executable and one uncompressed manual as installable files. Run the packaging target from a clean Git checkout so the revision in its index identifies the source.
+
+To check a build, open a new `trial.doc`, type a line with a bold word, save, exit and reopen. Add a character, save and quit. Reopen both `trial.doc` and `trial.BAK` to check that only the first contains the added character. Test more than 20 lines to exercise scrolling. The screenshot above shows the repository's `demos/LETTER.DOC` in ELKS 0.9.2 under QEMU.
+
+Original author: ZeroBaud. See [NOTICE](NOTICE) and [COPYING](COPYING).
+
+---
+
+## Upstream DOS and desktop Linux editions
+
+The remaining instructions and screenshots describe the upstream builds.
+
 # Electric Platen
 
 A full-screen word processor in the style of Word 5.5 for DOS. It opens and

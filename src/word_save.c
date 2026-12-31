@@ -15,7 +15,11 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#ifdef __WATCOMC__
+#ifdef __ELKS__
+#include <sys/mount.h>
+#define remove unlink
+#define fsync(fd) (sync(), 0)
+#elif defined(__WATCOMC__)
 #define fsync(file) 0 /* DOS writes everything when the file is closed; not every DOS can do it sooner. */
 #endif
 #ifndef O_BINARY
@@ -735,6 +739,18 @@ static const char *save(Writer *writer, const char *path, char *name, char *back
     if (old_exists && access(path, W_OK) != 0) return "The file is protected against writing.";
     writer->file = open_beside(path, name, file_mode(path));
     if (writer->file < 0) return cannot_write;
+#ifdef __ELKS__
+    /* ELKS rename needs a hard link. Check before moving any old backup. */
+    {
+        struct stat st;
+        struct statfs fs;
+        if (fstat(writer->file, &st) || ustatfs(st.st_dev, &fs, UF_NOFREESPACE) < 0 || fs.f_type != FST_MINIX) {
+            close(writer->file);
+            unlink(name);
+            return "Save needs a MINIX filesystem on ELKS.";
+        }
+    }
+#endif
     format_damage(); /* Damage seen earlier may have been in another document. */
     write_file(writer);
     if (format_damage()) writer->problem = "Some of the formatting in the file is damaged.";

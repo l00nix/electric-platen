@@ -394,7 +394,7 @@ void paper_align_line(LineBreaker *breaker, TextLine *line, int alignment) {
                     continue;
                 }
                 for (offset = 0; offset < letters; ++offset, ++place) {
-                    walk.plain += table ? table[bytes[offset] - 32] : width;
+                    walk.plain += table ? table[bytes[offset] - 32] : (unsigned)width;
                     if (bytes[offset] == ' ') { if (text_end > line->start) ++spaces; continue; }
                     if (text_end == line->start) first_word = place;
                     spaces_before_word = spaces;
@@ -483,7 +483,7 @@ void paper_measure_behind(LineBreaker *breaker, uint32_t place, int most, int32_
             unsigned offset;
             for (offset = 0; offset < count && *all <= most; ++offset, ++place) {
                 if (bytes[offset] == '.' && !is_found) { *before_point = *all; is_found = 1; }
-                *all += table ? table[bytes[offset] - 32] : width;
+                *all += table ? table[bytes[offset] - 32] : (unsigned)width;
             }
         } else {
             const int letter = text_byte(&breaker->text, place);
