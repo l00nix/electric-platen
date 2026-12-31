@@ -1,3 +1,5 @@
+> ⚠️ I’m developing this project with AI assistance out of personal interest. It may not fully align with the ELKS maintainer team’s architectural or development guidelines. Please use it at your own discretion. ⚠️
+
 # Electric Platen for ELKS
 
 This branch ports [ZeroBaud's Electric Platen](https://github.com/ZeroBaud/electric-platen) 0.6.4 to a native 8086 ELKS process. It runs directly on an 80×25 ANSI console or a monochrome CGA graphics screen without DOS or a window server.
