@@ -5,7 +5,7 @@ code 64 KiB away. Compare WLINK's two link modes, keeping the far call
 and its loader fixup wherever the short version would need to wrap.
 """
 from pathlib import Path
-from struct import pack_into, unpack_from
+from struct import pack, pack_into, unpack_from
 import sys
 
 
@@ -118,9 +118,76 @@ def compact(program, fast):
     return out
 
 
+def chain_fixups(program):
+    """Resolve offsets now. Leave ELKS just one base fixup per segment.
+
+    A segment word is unused until the executable starts. Thread words
+    with the same source and destination together, ending at 0xffff.
+    start.asm walks these lists before the first call into libc.
+    """
+    base = unpack_from("<I", program, 60)[0]
+    ip, cs = unpack_from("<HH", program, base+20)
+    layout = list(segments(program))
+    if len(layout) != 5 or not 1 <= cs <= 5:
+        raise ValueError("Expected five segments and the ELKS entry point")
+    _, entry, size, flags = layout[cs-1]
+    rows = ip + 5
+    if (not flags & 0x100 or rows+60 > size or
+            program[entry+ip:entry+rows+60] != b"\xeb\x3fEP\x05" + b"\xff"*60):
+        raise ValueError("Missing relocation table in start.asm")
+
+    heads = [[0xffff]*5 for _ in layout]
+    unit = alignment(program)
+    out = bytearray(program[:layout[0][1]])
+    for source, (at, pos, length, flags) in enumerate(layout, 1):
+        out.extend(b"\0" * (-len(out) % unit))
+        pack_into("<H", out, at, len(out)//unit)
+        start = len(out)
+        out.extend(program[pos:pos+length])
+        if source == cs:
+            table = start + rows
+        if not flags & 0x100:
+            continue
+        end = pos + length
+        count = unpack_from("<H", program, end)[0]
+        used = set()
+        for j in range(count):
+            kind, mode, offset, dest, target = unpack_from("<BBHHH", program, end+2+j*8)
+            if (kind, mode) not in ((2, 0), (3, 0), (3, 4)) or not 1 <= dest <= 5:
+                raise ValueError("Unsupported ELKS relocation")
+            width = 4 if kind == 3 else 2
+            field = range(offset, offset+width)
+            if offset+width > length or not used.isdisjoint(field):
+                raise ValueError("Overlapping or out-of-range fixup")
+            used.update(field)
+            if kind == 3:
+                # Match execve_os2 for ordinary and additive far addresses.
+                if mode == 4:
+                    target += unpack_from("<H", out, start+offset)[0]
+                pack_into("<H", out, start+offset, target & 0xffff)
+                offset += 2
+            pack_into("<H", out, start+offset, heads[source-1][dest-1])
+            heads[source-1][dest-1] = offset
+
+        if source != cs:
+            # Leave the zero-filled screen cache to the NE loader.
+            size = len(out[start:].rstrip(b"\0")) or 1
+            if used:
+                size = max(size, max(used)+1)
+            del out[start+size:]
+            pack_into("<HH", out, at+2, size, flags & ~0x100)
+            continue
+        out.extend(pack("<H", 5))
+        for i in range(5):
+            out.extend(pack("<BBHHH", 2, 0, rows+12*i, i+1, 0))
+    for i, row in enumerate(heads):
+        pack_into("<5H", out, table+12*i+2, *row)
+    return out
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "--far":
         pack_far(Path(sys.argv[2]))
     else:
         path = Path(sys.argv[1])
-        path.write_bytes(compact(path.read_bytes(), Path(sys.argv[2]).read_bytes()))
+        path.write_bytes(chain_fixups(compact(path.read_bytes(), Path(sys.argv[2]).read_bytes())))

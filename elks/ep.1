@@ -16,15 +16,18 @@ ep - Electric Platen word processor for ELKS
 .SH DESCRIPTION
 Edit Word for DOS .doc or plain .txt files.
 Word for Windows and DOCX are unsupported.
-Allow 278 KiB plus arguments and environment.
+Allow 277 KiB plus arguments and environment.
+The editor needs five separate memory blocks.
 If short, try env ep file.doc. On a networked
 HP 200LX also try env env ep file.doc.
 On 512 KiB without networking, exec env ep file.doc
 replaces the shell. Use only with a login prompt.
 Never replace a shell running as process 1.
 .SH DISPLAY
-Text defaults to 20 lines. PCs use color and
-terminals use ANSI styles. The HP 200LX console
+Text mode is the default with 20 editing lines.
+On tty1 the first screen can use direct writes
+to 80-column color text memory. Other terminals
+use ANSI styles. The HP 200LX console
 uses monochrome unless you saved other settings.
 On tty1 in 80-column color text mode,
 -g uses CGA (640x200, 16 lines) and

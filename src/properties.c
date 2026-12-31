@@ -153,9 +153,19 @@ int measurement_read(const char *text, const char *usual_unit, int *twips) {
     while (*text == ' ') ++text;
     if (!*text) text = usual_unit;
     for (unit = 0; unit < sizeof units / sizeof *units; ++unit) {
-        int64_t result;
+        long result, factor, divisor;
         if (!is_unit(text, units[unit].name)) continue;
-        result = ((int64_t)whole * units[unit].above + scale * units[unit].below / 2) / ((int64_t)scale * units[unit].below);
+        /* Cancel powers of ten before multiplying. With four decimal places
+           the largest remaining divisor is 1270 (cm). Bound the input
+           before the product so the 8086 needs no 64-bit runtime helpers. */
+        factor = units[unit].above;
+        while (scale > 1 && factor % 10 == 0) {
+            scale /= 10;
+            factor /= 10;
+        }
+        divisor = scale * units[unit].below;
+        if (whole > (LONGEST_MEASUREMENT + 1L) * divisor / factor) return 0;
+        result = (whole * factor + divisor / 2) / divisor;
         if (result > LONGEST_MEASUREMENT) return 0;
         *twips = negative ? -(int)result : (int)result;
         return 1;

@@ -28,6 +28,7 @@
 enum { WIDTH = 79, ROWS = 25, BODY = 77 };
 static int last_row = 22, body_top = FIRST, hint_row, thumb, thumb_end, wide;
 static int graphics, overtype;
+static unsigned __far *direct;
 int interactive, local_pc;
 Editor ed;
 #define doc (ed.document)
@@ -71,19 +72,24 @@ static void emit(char c) {
     output[used++] = c;
 }
 
+/* Convert a non-ASCII document byte to the PC display character. */
+static int pc_byte(unsigned char byte) {
+    int pc;
+    uint32_t ch;
+    if (doc.code_page == 437) return byte == 255 ? ' ' : byte;
+    ch = letter_from_byte(byte,doc.code_page);
+    pc = byte_from_letter(ch,437);
+    return pc < 0 || pc == 255 ? (ch == 160 ? ' ' : '?') : pc;
+}
+
 /* Cached cells hold one byte in the document's code page. */
 static void emit_cell(unsigned char byte) {
     if (byte < 128) emit(byte);
+    else if (local_pc) emit(pc_byte(byte));
     else {
-        uint32_t ch = letter_from_byte(byte,doc.code_page);
-        if (local_pc) {
-            int pc = byte_from_letter(ch,437);
-            emit(pc < 0 || pc == 255 ? (ch == 160 ? ' ' : '?') : pc);
-        } else {
-            char utf[4];
-            int i, n = put_letter(utf,ch);
-            for (i=0; i<n; ++i) emit(utf[i]);
-        }
+        char utf[4];
+        int i, n = put_letter(utf,letter_from_byte(byte,doc.code_page));
+        for (i=0; i<n; ++i) emit(utf[i]);
     }
 }
 
@@ -158,6 +164,19 @@ static void paint(int y) {
             screen[y][x] = row[x];
             colors[y][x] = ink[x];
             cga_draw(x, y, row[x] < 128 ? row[x] : (unsigned)letter_from_byte(row[x],doc.code_page), ink[x]);
+        }
+        return;
+    }
+    if (direct) {
+        unsigned __far *dest = direct + y*80;
+        unsigned pair = 0;
+        dest[WIDTH] = 0x0720;
+        for (; x < end; ++x) {
+            unsigned char c = screen[y][x] = row[x];
+            colors[y][x] = ink[x];
+            if (ink[x] != last) pair = (unsigned)scheme_ink(last = ink[x]) << 8;
+            if (c >= 128) c = pc_byte(c);
+            dest[x] = pair | c;
         }
         return;
     }
@@ -414,8 +433,9 @@ static void rule_cells(int left, int width, int ch) {
 /* A section marker describes the columns that follow the break. */
 static void section_rule(const TextLine *line, int x, int width) {
     unsigned number, count;
-    char title[40] = " Section ", *end;
+    char title[40], *end;
     int left;
+    strcpy(title," Section ");
     section_behind(&doc,line->next,&number,&count);
     end = decimal(title+9,number);
     strcpy(end,": ");
@@ -951,7 +971,7 @@ static void scroll_bar(void) {
 void display(void) {
     int y, values[LETTER_PROPERTIES];
     static uint32_t old_size;
-    static int old_pan, selected, painted, old_first;
+    static int old_pan, selected, painted, old_first, initial = 1;
     static unsigned old_page;
     int refresh;
     TextLine line;
@@ -971,6 +991,13 @@ void display(void) {
         fmemset(screen,0,sizeof screen);
         painted = 0;
         invalidate = 1;
+    }
+    /* Use the hardware page only during the first full paint. All
+       subsequent updates and cursor movements go through the tty. */
+    if (initial && !graphics) {
+        initial = 0;
+        if (local_pc == 1) direct = text_acquire();
+        if (!direct) send_text("\033[0m\033[2J");
     }
     edit_letter_values(&ed, pos, pos, values);
     blank(BAR);
@@ -1068,6 +1095,10 @@ void display(void) {
     old_size = doc.length;
     invalidate = 0;
     status();
+    if (direct) {
+        text_release();
+        direct = NULL;
+    }
     if (!graphics) at(cy, 1+cx-pan);
     flush();
 }
@@ -1717,10 +1748,11 @@ static const char *check_output(int k, const char *name) {
 
 /* Preview even unsaved edits. The page engine borrows the console cache. */
 static void paper_command(int k) {
-    char name[PATH_CAP] = "";
+    char name[PATH_CAP];
+    name[0] = 0;
     if (k == PRINT_DEVICE) {
         const char *dest = getenv("EP_PRINTER"), *mouse = getenv("MOUSE_PORT");
-        char question[58] = "Print plain text to ";
+        char question[58];
         struct stat device, input;
         if (!dest || (strcmp(dest,"/dev/lp") && (strncmp(dest,"/dev/ttyS",9) ||
             dest[9] < '0' || dest[9] > '3' || dest[10]))) {
@@ -1734,6 +1766,7 @@ static void paper_command(int k) {
             return;
         }
         strcpy(name,dest);
+        strcpy(question,"Print plain text to ");
         strcat(strcat(question,name),"?  Y Yes   N No");
         if (!confirm(question)) return;
     } else if (k != CTRL('P')) {
@@ -2053,6 +2086,11 @@ static void run(void) {
     lines_hidden_progress = progress;
     lines_begin(&layout, &doc);
     lines_remember(&layout);
+    if (graphics && !ega) {
+        /* BIOS mode 6 has just cleared every scanline. */
+        fmemset(screen,' ',sizeof screen);
+        fmemset(colors,NORMAL,sizeof colors);
+    }
     while (!stopped) {
         uint32_t a, b;
         int k, result = EDIT_NOTHING, keep = 0;
@@ -2296,7 +2334,7 @@ int main(int argc, char **argv) {
         if (!tcsetattr(0,TCSANOW,&raw)) {
             if (graphics && !cga_open()) problem = "Graphics need a matching adapter and free tty1 in 80-column color mode.";
             else {
-                if (!graphics) send_text("\033[0m\033[2J");
+                if (!graphics && job) send_text("\033[0m\033[2J");
                 if (job) problem = paper(job,graphics,path,NULL);
                 else {
                     interactive = 1;

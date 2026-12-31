@@ -10,7 +10,7 @@ CORE = font_lists document memory store formats word_open text_open scan utf8 co
        print_strokes picture_image pdf_file
 CONSOLE = console mouse browse tools settings screen_cga keys paths attached \
           metrics proof output
-OBJECTS = $(addprefix $(EP)/,$(addsuffix .obj,$(CORE) $(CONSOLE)))
+OBJECTS = $(addprefix $(EP)/,$(addsuffix .obj,$(CORE) $(CONSOLE))) $(EP)/start.obj
 HEADERS = $(wildcard src/*.h elks/*.h) elks/Makefile
 # Limit inlining to small routines. Three near-64K code blocks would
 # prevent loading on a fragmented console with ktcp running.
@@ -20,7 +20,7 @@ CFLAGS = -mcmodel=m -bnone -march=i86 -std=c99 -fsigned-char -msoft-float \
          -I$(TOPDIR)/elks/include -I$(TOPDIR)/libc/include/watcom
 # A 24 KiB heap leaves room for the network stack on the HP 200LX.
 # Keep the full stack for nested Layout and export operations.
-LDFLAGS = -bos2 -s -Wl,option -Wl,dosseg -Wl,option -Wl,start=_start \
+LDFLAGS = -bos2 -s -Wl,option -Wl,dosseg -Wl,option -Wl,start=ep_start \
           -Wl,option -Wl,nodefaultlibs -Wl,option -Wl,stack=5632 \
           -Wl,option -Wl,heapsize=24576 -Wl,option -Wl,packcode=65520 \
           -Wl,option -Wl,eliminate -Wl,library -Wl,$(LIBC)
@@ -31,6 +31,9 @@ all: $(EP)/ep
 
 $(EP):
 	@mkdir -p $@
+
+$(EP)/start.obj: elks/start.asm | $(EP)
+	wasm -q -0 -fo=$@ $<
 
 # Keep WLINK's short calls except those that wrap IP on a real 8086.
 # QEMU 11.1 TCG can follow a wrapped call into the next 64 KiB.

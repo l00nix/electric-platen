@@ -252,8 +252,9 @@ static int annotation(void) {
 int insert_command(int k) {
     uint32_t place = pos;
     if (k == FILE_INSERT) {
-        char file[241] = "";
+        char file[PATH_CAP];
         struct stat st;
+        file[0] = 0;
         if (!file_prompt("Insert File",file,NULL)) return EDIT_NOTHING;
         if (stat(file,&st) || !S_ISREG(st.st_mode)) {
             message = "Choose an existing regular file.";
@@ -291,7 +292,7 @@ int add_picture(char *document) {
 /* Add hidden Word marks in Draft. Marking and removing a heading work
    on a single paragraph or on every paragraph in a selection. */
 int mark_entry(int k) {
-    char words[3*LONGEST_WORDS+1], parent[LONGEST_WORDS+1] = "";
+    char words[3*LONGEST_WORDS+1], parent[LONGEST_WORDS+1];
     uint32_t moved = 0, a = begin(), b = finish();
     if (ed.document.text_form) {
         message = "Entry marks need a .doc file.";
@@ -303,6 +304,7 @@ int mark_entry(int k) {
         if (*words < '0' || *words > '9') return PROBLEM_RANGE;
         return set_heading_level(&ed,&pos,a,b,*words-'0',&message);
     }
+    parent[0] = 0;
     words_at_cursor(&ed,a,b,words,sizeof words);
     if (!prompt("Index entry",words,sizeof words) || !*words ||
         !prompt("Under (optional)",parent,sizeof parent)) return EDIT_NOTHING;
@@ -340,8 +342,9 @@ static int manual_line(Manual *m, char *text) {
 /* The file is only a few KiB. Rescan for backwards moves, keep no index. */
 void manual(void) {
     Manual m;
-    char text[55], query[32] = "";
+    char text[55], query[32];
     int start = 0, seek = 0, hit = -1, k, row, n;
+    query[0] = 0;
     m.fd = open("/lib/man1/ep.1",O_RDONLY);
     if (m.fd < 0) { message = "Install /lib/man1/ep.1 or use man ep."; return; }
     for (;;) {

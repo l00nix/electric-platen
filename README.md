@@ -29,7 +29,7 @@ man ep
 ep
 ```
 
-Read the [manual online](http://ept.8088retro.com/man/ep) before installing, or use `man ep` if your network manual lookup points to 8088retro. The package installs just `/bin/ep` and `/lib/man1/ep.1` (about 268 KiB combined when built from this branch). This build requires a kernel with `CONFIG_EXEC_OS2=y` and 278 KiB of program memory plus space for arguments and environment variables. See [memory and build](#memory-and-build) for 512 KiB machines.
+Read the [manual online](http://ept.8088retro.com/man/ep) before installing, or use `man ep` if your network manual lookup points to 8088retro. The package installs just `/bin/ep` and `/lib/man1/ep.1` (about 244 KiB combined when built from this branch). This build requires a kernel with `CONFIG_EXEC_OS2=y` and 277 KiB of program memory plus space for arguments and environment variables. See [memory and build](#memory-and-build) for 512 KiB machines.
 
 ## Feature comparison
 
@@ -121,7 +121,7 @@ Keep independent backups. Each successful replacement keeps the previous documen
 
 The editor uses one native 8086 executable, the ELKS C library and the ELKS segmented executable loader (`CONFIG_EXEC_OS2=y`). Open Watcom writes a 16-bit NE file. No DOS, OS/2 runtime, Nano-X or external font files are required.
 
-The executable is 268,346 bytes on disk and requires 284,358 bytes before arguments and environment. Its 24 KiB heap and 5,632-byte stack fit in the main data segment. Allow about 278 KiB in five blocks of approximately 64, 64, 51, 46 and 54 KiB, plus space for arguments and environment variables. Fragmentation matters. If the shell reports insufficient memory while network services are active, try `env ep letter.doc` or `env ep -g letter.doc`. ELKS can release the shell's temporary data segment before loading the editor this way.
+The executable is 242,963 bytes on disk and requires 283,138 bytes before arguments and environment. Its 24 KiB heap and 5,632-byte stack fit in the main data segment. Allow about 277 KiB in five blocks of approximately 64, 64, 50, 46 and 53 KiB, plus space for arguments and environment variables. Fragmentation matters. If the shell reports insufficient memory while network services are active, try `env ep letter.doc` or `env ep -g letter.doc`. ELKS can release the shell's temporary data segment before loading the editor this way.
 
 On the HP 200LX, if memory is still fragmented with networking enabled, try `env env ep letter.doc` or `env env ep -g letter.doc`. The second invocation of `env` can change which memory blocks are available to the loader. Never replace a shell running as process 1 with `exec`.
 
@@ -149,9 +149,15 @@ On ELKS the dialogs, file commands, navigation and preview share a real-mode seg
 
 The build compares two Open Watcom link modes. It retains short calls that reach their target without wrapping the 16-bit instruction pointer. This cuts loader work and avoids an incorrect jump observed in QEMU 11.1.
 
+ELKS normally reads a separate relocation record for each address it needs to adjust. After linking, `elks/calls.py` resolves the offsets and links the segment words into lists inside the executable. ELKS supplies the five segment bases. The 8086 startup routine in `elks/start.asm` fills in the addresses before the C runtime starts. It uses no extra heap space. The loader clears the screen cache in memory, so the executable can omit its trailing zeroes.
+
+On tty1 in 80-column color text mode, EP checks that the console writes to the first video page. It briefly locks the console to paint the first screen directly, then returns control to ELKS for cursor movement and further updates. Other terminals keep the normal escape sequences. In CGA mode, EP skips blank cells cleared by the BIOS and writes plain glyphs directly to the two scanline banks.
+
 The executable is `build/elks/ep`. From a clean Git checkout, `make -f elks/Makefile ept` stages an isolated test catalogue in `build/ept/nightly`. Its only installed files are `/bin/ep` and one uncompressed `/lib/man1/ep.1`. The index uses the current Git revision and requires `md5sum`.
 
 ## Verification
+
+In MartyPC on a 4.77 MHz 8088 with 512 KiB and networking off, opening `letter.doc` from the hard disk image took 9.5 seconds in text mode and 9.7 seconds with `-g`. The same test at `3db9926` took 33.8 and 31.1 seconds. These times run from pressing Enter on the `exec env ep` command until the editor waits for input. Physical drives may add extra delay. See the MartyPC captures of [text mode](elks/xt-text.png) and [CGA Draft](elks/xt-cga.png).
 
 In paired QEMU tests against DOS 0.6.4, two edits to LETTER.DOC in Draft and Layout produced byte-identical DOC and BAK files on FAT12. We also compare selection movement, typed half-point sizes and mixed formatting. The Go To tests cover Draft and Layout page differences, section changes and mixed note numbering. Save As produced identical DOC, TXT and converted DOC files. Paired tests also matched staged tab changes and an edited Heading 1 style sheet. ELKS preserves filename case in links, which can make DOC bytes differ from DOS. Dialogs and keyboard handling differ on terminals. Only the two bundled printer descriptions are available.
 

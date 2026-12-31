@@ -403,10 +403,11 @@ static int tab_dialog(uint32_t a, uint32_t b, uint8_t *bytes, int length) {
     for (;;) {
         FormatChange *next;
         TabStop stops[MOST_TAB_STOPS];
-        char note[54] = "Stops:";
+        char note[54];
         long v[TAB_VALUES+1] = {TAB_SET,720,SECTION_MIXED,0,0,0};
         int i, n = bytes ? tab_stops(bytes,length,stops) : edit_tab_stops(&ed,a,b,list,count,stops,MOST_TAB_STOPS);
         if (n < 0) { result = n; break; }
+        strcpy(note,"Stops:");
         for (i=0; i<n && strlen(note)<40; ++i) {
             strcat(note," ");
             inches_write(note+strlen(note),stops[i].place);

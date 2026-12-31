@@ -3,6 +3,7 @@
 #include <sys/ioctl.h>
 #include <linuxmt/ntty.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 typedef volatile unsigned char __far *Video;
 static unsigned previous_mode;
@@ -25,6 +26,25 @@ int pc_console(void) {
     if (stat("/dev/tty1", &console) || fstat(0, &in) || fstat(1, &out) ||
         in.st_rdev != out.st_rdev || (unsigned)(in.st_rdev-console.st_rdev) >= 8) return 0;
     return 1 + in.st_rdev-console.st_rdev;
+}
+
+/* A virtual console may be buffered in RAM. Verify a change at the
+   top left before using page zero, and lock out switches as we paint. */
+unsigned __far *text_acquire(void) {
+    const Video page = (Video)0xb8000000UL;
+    unsigned mode = video(0x0f00);
+    char probe[] = "\033[0m\033[H ";
+    if ((mode != 2 && mode != 3) || *(unsigned __far *)0x0040004aUL != 80) return 0;
+    if (*page == ' ') probe[7] = 'F';
+    if (write(1,probe,8) != 8 || ioctl(0,DCGET_GRAPH,(void *)0)) return 0;
+    if (*page == probe[7]) return (unsigned __far *)page;
+    text_release();
+    return 0;
+}
+
+/* Hand cursor positioning and later changes back to the console. */
+void text_release(void) {
+    ioctl(0,DCREL_GRAPH,(void *)0);
 }
 
 /* Match the HP 200LX BIOS model reply as ELXcap does. Read the ROM
@@ -427,6 +447,20 @@ void cga_draw(int x, int y, unsigned ch, int attr) {
     if (ui == BUTTON && ch == 'v' && (x == 21 || x == 41 || x == 71)) glyph = arrows[0];
     else if (ui == TITLE && x == 78 && (ch == '^' || ch == 'v')) glyph = arrows[ch == '^' ? 1 : 2];
     else glyph = cga_shape(ch);
+    /* Plain CGA text needs no decoration or per-scanline bank tests. */
+    if (!ega && !attr && !mask) {
+        /* Even scans start at zero, odd scans at 8192. */
+        dest[0] = glyph[0] << 2;
+        dest[8192] = glyph[1] << 2;
+        dest[80] = glyph[2] << 2;
+        dest[8272] = glyph[3] << 2;
+        dest[160] = glyph[4] << 2;
+        dest[8352] = glyph[5] << 2;
+        dest[240] = glyph[6] << 2;
+        dest[8432] = 0;
+        if (y >= FIRST && y <= CGA_LAST) dest[320] = dest[8512] = 0;
+        return;
+    }
     if (ega) { *dest = mask; dest += 80; }
     for (i = 0; i < 7; ++i) {
         unsigned bits = glyph[i] << 2;
