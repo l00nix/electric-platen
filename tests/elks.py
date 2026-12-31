@@ -175,7 +175,9 @@ def smoke(guest):
     opened = guest.send(b"\x1bb", b"F2  Draft")
     assert b"Layout" in opened and b"Page 1 of " in opened, opened[-400:]
     guest.send(b"Preview\x10", b"Print Preview")
-    guest.send(b"q", b"Layout")
+    # Returning from preview repaints even unchanged status digits.
+    opened = guest.send(b"q", b"F2  Draft")
+    assert b"Layout" in opened and b"Line 1 " in opened, opened[-400:]
     guest.send(b"\x1a\x11")
     for ext in ("pdf", "prn"):
         result = guest.shell("ep -p letter.doc out." + ext)

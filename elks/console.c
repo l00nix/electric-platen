@@ -577,16 +577,17 @@ static void status(void) {
     int code = length ? bytes[0] >> 1 : NORMAL_STYLE;
     blank(BAR);
     if (paged) {
+        unsigned total = sheets_known(pages);
         char *end;
         strcpy(text,"Page ");
-        end = decimal(text+5,page->index+1);
+        end = decimal(text+5,page->number);
         strcpy(end," of ");
-        end = decimal(end+4,sheets_known(pages));
+        end = decimal(end+4,total < page->number ? page->number : total);
         if (!sheets_all_certain(pages)) strcpy(end,"+");
         label(1,text,BAR);
     } else label(1,"Draft",BAR);
     label(21,paged ? "| Line" : "| Row",BAR);
-    decimal(text,paged ? caret->row+1 : cy-FIRST+1);
+    decimal(text,paged ? caret->row : cy-FIRST+1);
     label(28,text,BAR);
     label(34,"Col",BAR);
     decimal(text,cx-shift+1);
@@ -601,7 +602,7 @@ static void status(void) {
     blank(TITLE);
     label(1,message ? message : paged ?
         "Esc  Menus    F2  Draft    Ctrl+S  Save    Ctrl+F  Search" :
-        "Esc  Menus    F1  Keys     Ctrl+S  Save    Ctrl+F  Search",TITLE);
+        "Esc  Menus    F1  Keys    Ctrl+S  Save    Ctrl+F  Search",TITLE);
     paint(last_row+2);
 }
 
