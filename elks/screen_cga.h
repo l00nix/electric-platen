@@ -7,7 +7,7 @@ enum { FIRST = 3, CGA_LAST = FIRST + 16 - 1 };
 /* The lower six bits combine freely on document cells. */
 enum { NORMAL = 0, BRIGHT = 1, UNDER = 2, EMPHASIS = 4, SELECTED = 8,
        STRIKETHROUGH = 16, DOUBLE_LINE = 32, BAR = 64, TITLE, GUIDE, CHOSEN,
-       HOT, RIBBON, BUTTON, CLOSE, TRACK };
+       HOT, RIBBON, BUTTON, CLOSE, TRACK, SHADOW, DIMMED, ACTIVE, EDGE };
 
 const unsigned char __far *cga_shape(unsigned ch);
 int pc_console(void);

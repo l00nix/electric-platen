@@ -16,8 +16,8 @@ extern ConsoleCells __far cells;
 extern int typewriter;
 
 const char *preview(PrintPages *pages, int graphics, char *path);
-const char *plain_print(PrintPages *pages, const char *path);
+const char *plain_print(PrintPages *pages, const char *path, int device);
 const char *paper(int k, int graphics, char *path, char *destination);
-int layout_pictures(Sheets *book, const Sheet *page, int first, int origin, char *path);
+int layout_pictures(Sheets *book, const Sheet *page, int first, int body_top, int last_row, int origin, char *path);
 int generate_list(int k);
 #endif

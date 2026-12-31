@@ -47,13 +47,14 @@ $(EP)/ep: $(OBJECTS) $(LIBC) elks/calls.py
 
 $(addprefix $(EP)/,$(addsuffix .obj,$(CORE))): $(EP)/%.obj: src/%.c $(HEADERS) | $(EP)
 	$(WCC) -c $(CFLAGS) -o $@ $<
-$(addprefix $(EP)/,$(addsuffix .obj,$(filter-out proof,$(CONSOLE)))): $(EP)/%.obj: elks/%.c $(HEADERS) | $(EP)
+FAR_CODE = console proof settings browse attached tools
+$(addprefix $(EP)/,$(addsuffix .obj,$(filter-out $(FAR_CODE),$(CONSOLE)))): $(EP)/%.obj: elks/%.c $(HEADERS) | $(EP)
 	$(WCC) -c $(CFLAGS) -o $@ $<
 
 # WLINK packs private, paragraph-aligned FAR_DATA segments together.
-$(EP)/proof.obj: elks/proof.c $(HEADERS) elks/calls.py | $(EP)
+$(addprefix $(EP)/,$(addsuffix .obj,$(FAR_CODE))): $(EP)/%.obj: elks/%.c $(HEADERS) elks/calls.py | $(EP)
 	$(WCC) -c $(CFLAGS) -o $@ $<
-	python3 elks/calls.py --preview $@
+	python3 elks/calls.py --far $@
 
 $(EP)/metrics.h: elks/metrics.py printers/pdf.epf | $(EP)
 	python3 $^ > $@

@@ -188,34 +188,52 @@ static int count_range(Counting *counting, const Document *document, uint32_t fr
 }
 
 #ifdef __ELKS__
-/* The ELKS message row has room for one set of totals at a time. */
+/* Print one pair of totals in a fixed-size window. */
+static void totals(int row, const char *name, uint32_t whole, uint32_t part, int selected) {
+    char numbers[25], *end;
+    memset(numbers,' ',sizeof numbers);
+    if (selected) {
+        end = decimal(numbers,part);
+        *end = ' ';
+    }
+    decimal(numbers+13,whole);
+    overlay(row,name,numbers,0);
+}
+
+/* The upstream streaming counter needs just one reader for all ranges. */
 void word_count(void) {
-    static char report[80];
     Counting counting;
-    Count *total = &counting.document;
-    uint32_t from = begin(), to = finish();
-    char *out;
-    int status;
-    memset(&counting, 0, sizeof counting);
-    make_kinds(counting.kinds, ed.document.code_page);
-    if (from == to) {
-        strcpy(report, "Document");
-        from = 0;
-        to = ed.document.main_end;
-    } else strcpy(report, "Selection");
-    status = count_range(&counting, &ed.document, from, to, total);
+    Count *all = &counting.document, *part = &counting.selection;
+    const Document *document = &ed.document;
+    uint32_t from = begin(), to = finish(), end = document->main_end;
+    int selected = from < to, status, complete;
+    unsigned pages;
+    memset(&counting,0,sizeof counting);
+    make_kinds(counting.kinds,document->code_page);
+    dialog_hint("Counting words and pages...    Esc  Stop");
+    status = count_range(&counting,document,0,end,all);
+    if (status > 0) status = count_range(&counting,document,end,document->length,&counting.notes);
+    if (status > 0 && selected && from < end)
+        status = count_range(&counting,document,from,to < end ? to : end,part);
+    if (status > 0 && selected && to > end)
+        status = count_range(&counting,document,from > end ? from : end,to,&counting.selected_notes);
     if (status <= 0) {
         message = status < 0 ? "Read error during count." : "Cancelled.";
         return;
     }
-    out = report + strlen(report);
-    strcpy(out, "  Words ");
-    out = decimal(out+8, total->words);
-    strcpy(out, "  Chars ");
-    out = decimal(out+8, total->letters + total->spaces);
-    strcpy(out, "  Paragraphs ");
-    decimal(out+13, total->paragraphs);
-    message = report;
+    pages = count_folios(&complete);
+    dialog_title(4,"Word Count");
+    overlay(5,"",selected ? "Selection    Document" : "             Document",0);
+    totals(6,complete ? "Pages" : "Pages (at least)",pages,0,0);
+    totals(7,"Words",all->words,part->words,selected);
+    totals(8,"Letters without spaces",all->letters,part->letters,selected);
+    totals(9,"Letters with spaces",all->letters+all->spaces,part->letters+part->spaces,selected);
+    totals(10,"Paragraphs",all->paragraphs,part->paragraphs,selected);
+    overlay(11,"",NULL,0);
+    totals(12,"Footnote / annotation words",counting.notes.words,counting.selected_notes.words,selected);
+    overlay(13,"",NULL,0);
+    dialog_end(14,"Enter  Close    Esc  Close");
+    mouse_key();
 }
 #else
 /* Right alignment leaves room for the largest 32-bit count, and for an unfinished page count. */

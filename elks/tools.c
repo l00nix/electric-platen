@@ -1,5 +1,8 @@
 /* ELKS Draft tools. The document stays in the upstream store. */
+#pragma code_seg("EP_TOOLS", "FAR_DATA")
 #include "commands.h"
+#include <fcntl.h>
+#include <unistd.h>
 #include "search.h"
 #include "codepage.h"
 #include "insert.h"
@@ -27,10 +30,13 @@ void show_number(const char *what, uint32_t n) {
    ignore wrapping. The final empty paragraph is a valid destination. */
 void go_to(int line) {
     char text[10] = "";
+    if (prompt(line ? "Draft line" : "Paragraph", text, sizeof text)) go_to_text(text,line);
+}
+
+/* Accept the same destination in the Go To box and Utilities. */
+void go_to_text(const char *s, int line) {
     uint32_t n = 0, place = 0;
-    const char *s;
-    if (!prompt(line ? "Draft line" : "Paragraph", text, sizeof text)) return;
-    for (s = text; *s; ++s) {
+    for (; *s; ++s) {
         if (*s < '0' || *s > '9') { n = 0; break; }
         n = n * 10 + *s - '0';
     }
@@ -139,7 +145,7 @@ static int choose_bookmark(char *name) {
         int j, count = 0, first = selected/10*10;
         uint16_t names[10];
         size_t i;
-        overlay(4,"Bookmarks",NULL,1);
+        dialog_title(4,"Bookmarks");
         for (i=0; i<ed.document.link_count; ++i) {
             const Link *link = ed.document.links+i;
             if (link->kind != BOOKMARK_START) continue;
@@ -249,7 +255,7 @@ int insert_command(int k) {
     if (k == FILE_INSERT) {
         char file[241] = "";
         struct stat st;
-        if (!file_prompt("Insert file  Tab Files",file)) return EDIT_NOTHING;
+        if (!file_prompt("Insert File",file)) return EDIT_NOTHING;
         if (stat(file,&st) || !S_ISREG(st.st_mode)) {
             message = "Choose an existing regular file.";
             return EDIT_NOTHING;
@@ -315,4 +321,78 @@ int mark_entry(int k) {
     if (!prompt("Index entry",words,sizeof words) || !*words ||
         !prompt("Under (optional)",parent,sizeof parent)) return EDIT_NOTHING;
     return mark_index_entry(&ed,&pos,a,words,parent,&moved,&message);
+}
+
+/* Read only the installed ep.1. Its short source lines are already wrapped
+   to the width of the manual window, with just four formatting directives. */
+typedef struct {
+    int fd, at, used;
+    char data[256];
+} Manual;
+
+/* Return a single screen row. Ignore long tails rather than overrun a pane. */
+static int manual_line(Manual *m, char *text) {
+    int n = 0;
+    for (;;) {
+        char c;
+        if (m->at >= m->used) {
+            m->at = 0;
+            m->used = read(m->fd,m->data,sizeof m->data);
+            if (m->used <= 0) return 0;
+        }
+        c = m->data[m->at++];
+        if (c == '\n') break;
+        if (n < 54) text[n++] = c;
+    }
+    text[n] = 0;
+    if (!strncmp(text,".SH ",4)) { memmove(text,text+4,n-3); return 2; }
+    if (!strncmp(text,".B ",3)) memmove(text,text+3,n-2);
+    else if (*text == '.') *text = 0;
+    return 1;
+}
+
+/* The file is only a few KiB. Rescan for backwards moves, keep no index. */
+void manual(void) {
+    Manual m;
+    char text[55], query[32] = "";
+    int start = 0, seek = 0, hit = -1, k, row, n;
+    m.fd = open("/lib/man1/ep.1",O_RDONLY);
+    if (m.fd < 0) { message = "Install /lib/man1/ep.1 or use man ep."; return; }
+    for (;;) {
+        int found = 0;
+        if (lseek(m.fd,0,SEEK_SET) < 0) break;
+        m.at = m.used = 0;
+        dialog_title(3,"Electric Platen Manual");
+        for (row=0; row<start; ++row) if (!manual_line(&m,text)) break;
+        for (n=0; n<11; ) {
+            int kind = manual_line(&m,text);
+            if (!kind) break;
+            if (seek) {
+                char *s = text;
+                while (*s && strncasecmp(s,query,strlen(query))) ++s;
+                if (!*s) { ++row; continue; }
+                hit = start = row;
+                seek = 0;
+            }
+            overlay(4+n++,text,NULL,kind == 2 || row == hit);
+            ++row;
+        }
+        if (seek) { seek = 0; start = 0; hit = -1; found = -1; }
+        else if (n == 11) found = manual_line(&m,text);
+        while (n < 11) overlay(4+n++,"",NULL,0);
+        dialog_end(15,found < 0 ? "No more matches.  Home  Start    Esc  Close" :
+                  "PgUp/Dn  Page    Home  Start    /  Search    F3  Next    Esc  Close");
+        k = mouse_key();
+        if (k < 0 || k == 27 || k == 13 || k == 10 || k == CLICK) break;
+        if (k == HOME) { start = 0; hit = -1; }
+        if (k == PRIOR || k == UP) { start -= k == UP ? 1 : 11; if (start < 0) start = 0; }
+        if ((k == NEXT || k == DOWN) && found > 0) start += k == DOWN ? 1 : 11;
+        if (k == '/' || k == CTRL('F')) {
+            if (!prompt("Search manual",query,sizeof query)) continue;
+            hit = -1;
+            k = FIND_NEXT;
+        }
+        if (k == FIND_NEXT && *query) { start = hit+1; seek = 1; }
+    }
+    close(m.fd);
 }

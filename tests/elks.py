@@ -46,6 +46,9 @@ class Guest:
         shutil.copyfile(args.bin / "ep", copy)
         copy.chmod(0o755)
         self.fs("cp", copy, "/bin/ep")
+        if b"man1" not in self.fs("ls", "/lib").split():
+            self.fs("mkdir", "/lib/man1")
+        self.fs("cp", ROOT / "elks/ep.1", "/lib/man1/ep.1")
         if args.fat:
             with self.fat.open("wb") as output:
                 # Whole BIOS cylinders for hard disks. ELKS cannot reach
@@ -117,6 +120,9 @@ class Guest:
         return self.wait(marker)
 
     def shell(self, text, marker=SHELL):
+        # Let the serial console finish switching back to shell input.
+        # Sending at the prompt byte can lose the first character in QEMU.
+        time.sleep(.05)
         return self.send(text.encode("ascii") + b"\r", marker)
 
     def boot(self):
@@ -172,10 +178,9 @@ def interface(guest):
     for mode in ("-g", "-ega"):
         assert b"tty1" in guest.shell("ep " + mode + " letter.doc")
     guest.shell("ep folio.doc", TITLE)
-    menu = b"\x1bj" + b"\x1b[C"*4
-    guest.send(menu + b"f", b"Helvetica")
-    guest.send(b"\x1b[B\r" + menu + b"s", b"72 pt")
-    before = guest.send(b"\x1b[B\rone\x0ctwo\x13", b"Saved")
+    guest.send(b"\x1bb", b"Helvetica")
+    guest.send(b"\x1b[B\r\x1bd", b"72 pt")
+    before = guest.send(b"\x1b[B\rone\x1bitwo\x13", b"Saved")
     # Draft may show '?' until input goes idle. Check the final update.
     if b"2 of 2" not in before:
         guest.wait(b"2 of 2")
@@ -185,16 +190,43 @@ def interface(guest):
     guest.send(b"\x11")
 
 
+def dialogs(guest):
+    """Check command hints, disabled printing, the browser and streamed help."""
+    menu, right = b"\x1bj", b"\x1b[C"
+    guest.shell("ep letter.doc", TITLE)
+    guest.send(menu, b"Starts a new, empty document")
+    guest.send(b"p", b"Set EP_PRINTER")
+    guest.send(b"\x0f", b"Documents")
+    guest.send(b"\x1bb", b"Word")
+    guest.send(b"\x1b\x0c", b"Ctrl+L  Draft")
+    counted = guest.send(menu + right*5 + b"w", b"Enter  Close")
+    assert all(value in counted for value in (b"86", b"438", b"512", b"Paragraphs")), counted[-450:]
+    guest.send(b"\r" + menu + right*6 + b"m", b"Electric Platen Manual")
+    guest.send(b"/layout\r", b"Ctrl-L swaps Draft")
+    guest.send(b"\x1b\x11")
+    guest.shell("ep breaks.doc", TITLE)
+    guest.send(b"first" + menu + right*3 + b"b", b"Column break")
+    guest.send(b"psecond\x13", b"Saved")
+    guest.send(menu + right*4 + b"r", b"Record Style")
+    guest.send(b"p", b"Style key")
+    guest.send(b"zz\rTrial\rtrial.sty\r\x13", b"Saved")
+    guest.send(b"\x11")
+    opened = guest.shell("ep breaks.doc", TITLE)
+    assert b"Page break" in opened
+    guest.send(menu + right*4 + b"l", b"Trial")
+    guest.send(b"\x1b\x11")
+
+
 def smoke(guest):
     """Edit a Word file, then check the backup and both output formats."""
     opened = guest.shell("ep letter.doc", b"Ctrl+F  Search")
     assert b"Page 1 of " in opened and b"Style" in opened and b"F1  Keys" in opened, opened[-400:]
     guest.send(b"Added \x13", b"Saved")
-    opened = guest.send(b"\x1bb", b"F2  Draft")
+    opened = guest.send(b"\x0c", b"Ctrl+L  Draft")
     assert b"Layout" in opened, opened[-400:]
     guest.send(b"Preview\x10", b"Print Preview")
     # Returning from preview repaints even unchanged status digits.
-    opened = guest.send(b"q", b"F2  Draft")
+    opened = guest.send(b"q", b"Ctrl+L  Draft")
     assert b"Layout" in opened and b"Line 1 " in opened, opened[-400:]
     guest.send(b"\x1a\x11")
     for ext in ("pdf", "prn"):
@@ -244,20 +276,20 @@ def word_text(guest, name):
 def text_features(guest):
     """Reopen a styled word, edit around hidden letters and check UTF-8."""
     menu, right, down = b"\x1bj", b"\x1b[C", b"\x1b[B"
-    hide = b"\x1bd" + b"\t"*7 + b" \r"
+    hide = menu + right*4 + b"c" + b"\t"*10 + b" \r"
     toggle = menu + right*2 + b"e" + b"\t"*4 + b" \r"
     guest.shell("ep format.doc", TITLE)
-    guest.send(b"\x02\x14\x15Together\x01\x1bd\t\t \r\x0b\x13", b"Saved")
+    guest.send(b"\x02\x14\x15Together\x01\x0b\x1bh\x13", b"Saved")
     guest.send(b"\x11")
     opened = guest.shell("ep format.doc", TITLE)
     assert b"\x1b[0;37;44;1;3;4;9mTogether" in opened
     guest.send(b"\x11")
     guest.shell("ep hidden.doc", TITLE)
     guest.send(b"ABCDEsecretFGHIJ\x13", b"Saved")
-    guest.send(b"\x1b[H" + right*5 + b"\x0b" + right*6 + hide + b"\x0b\x13", b"Saved")
+    guest.send(b"\x1b[H" + right*5 + b"\x1bh" + right*6 + hide + b"\x1bh\x13", b"Saved")
     guest.send(toggle + b"\x06secret\r", b"Text not found")
     guest.send(b"\x1b[H" + right*5 + b"\x08\x13", b"Saved")
-    guest.send(b"\x1a\x1b[H" + right*5 + b"\x04\x13", b"Saved")
+    guest.send(b"\x1a\x1b[H" + right*5 + b"\x1b[3~\x13", b"Saved")
     guest.send(b"\x11")
     guest.shell("ep accents.doc", TITLE)
     guest.send("café £ ß ".encode() + b"\x05130\r\x13", b"Saved")
@@ -268,8 +300,8 @@ def text_features(guest):
     add = menu + right*3 + b"m"
     jump = menu + right + b"b\t"
     guest.shell("ep marks.doc", TITLE)
-    guest.send(b"First\rSecond\x071\r" + add + b"start\r\x072\r" + add + b"finish\r\x13", b"Saved")
-    guest.send(b"\x071\r" + jump, b"Bookmarks")
+    guest.send(b"First\rSecond\x07P1\r" + add + b"start\r\x07P2\r" + add + b"finish\r\x13", b"Saved")
+    guest.send(b"\x07P1\r" + jump, b"Bookmarks")
     guest.send(down + b"\rJumped \x13", b"Saved")
     guest.send(jump, b"Bookmarks")
     guest.send(b"\x1b\x1a\x13", b"Saved")
@@ -289,7 +321,7 @@ def annotations(guest):
 def ruler_and_contents(guest):
     """Move an existing stop and renew a list with page numbers turned off."""
     right, insert = b"\x1b[C", b"\x1bj" + b"\x1b[C"*3
-    heading = insert + b"e"
+    heading = insert + b"h"
     contents = insert + b"c"
     guest.shell("ep lists.doc", TITLE)
     guest.send(b"\x1bf", b"Tab Pick")
@@ -361,20 +393,20 @@ def mixed_edits(guest, seed, steps):
     for n in range(steps):
         old = lines.copy()
         i = rng.randrange(len(lines))
-        at = b"\x07%d\r" % (i+1)
+        at = b"\x07P%d\r" % (i+1)
         prefix = b"%04d " % n
         if n % 6 == 1:
             # Cut two letters and paste after the third.
-            edit = b"\x0b\x1b[C\x1b[C\x18\x1b[C\x16"
+            edit = b"\x1bh\x1b[C\x1b[C\x18\x1b[C\x16"
             lines[i] = lines[i][2:3] + lines[i][:2] + lines[i][3:]
         elif n % 6 == 2:
             edit = b"\x1b[2~" + prefix + b"\x1b[2~"
             lines[i] = prefix + lines[i][len(prefix):]
         elif n % 6 == 3:
-            edit = b"\x0b\x1b[C\x1b[C\x03\x07%d\r\x1b[D\x16" % (i+2)
+            edit = b"\x1bh\x1b[C\x1b[C\x03\x07P%d\r\x1b[D\x16" % (i+2)
             lines[i] += lines[i][:2]
         elif n % 6 == 4:
-            edit = b"\x04\x1a\x19"
+            edit = b"\x1b[3~\x1a\x19"
             lines[i] = lines[i][1:]
         else:
             effect = rng.choice((b"\x02", b"\x14", b"\x15"))
@@ -382,10 +414,10 @@ def mixed_edits(guest, seed, steps):
             lines[i] = prefix + lines[i]
         guest.send(at + edit + b"\x13", b"Saved")
         if n % 12 == 5:
-            guest.send(b"\x1bb", b"Layout")
+            guest.send(b"\x0c", b"Layout")
             guest.send(b"\x10", b"Print Preview")
             guest.send(b"q", b"Layout")
-            guest.send(b"\x1bb", b"Draft")
+            guest.send(b"\x0c", b"Draft")
     guest.send(b"\x11")
     guest.shell("ep mix.doc", TITLE)
     guest.send(b"\x11")
@@ -422,7 +454,7 @@ def exercise(guest, data, seed, saves):
             at = 0
             for _ in range(paragraph-1):
                 at = before.index(b"\n", at) + 1
-            move = b"\x07" + str(paragraph).encode() + b"\r"
+            move = b"\x07P" + str(paragraph).encode() + b"\r"
             guest.send(move + prefix + b"\x13", b"Saved")
             content = before[:at] + prefix + before[at:]
             previous = before
@@ -440,14 +472,14 @@ def preferences(guest):
     guest.shell("export HOME=" + ("/fat/docs" if guest.args.fat else "/root"))
     guest.shell("ep look.doc", TITLE)
     guest.send(b"alpha beta alpha\x13", b"Saved")
-    select = b"\x1b[H\x0b" + b"\x1b[C"*5
+    select = b"\x1b[H\x1bh" + b"\x1b[C"*5
     guest.send(select + b"\x06\r", b"F3 Next")
     guest.send(b"omega\x13", b"Saved")
     guest.send(b"\x11")
     guest.shell("ep look.doc", TITLE)
     guest.send(b"\x1bj" + b"\x1b[C"*2 + b"e", b"Text colors")
     # Spaces, Amber, start in Layout, save preferences now.
-    guest.send(b" " + b"\t"*5 + b"    \t \t \r", b"Saved preferences.")
+    guest.send(b" " + b"\t"*5 + b"    \t " + b"\t"*6 + b" \r", b"Saved preferences.")
     guest.send(b"\x11")
     opened = guest.shell("ep look.doc", TITLE)
     assert b"Layout" in opened and b"alpha.beta.omega" in opened, opened[:600]
@@ -464,6 +496,7 @@ def test(args, seed):
         try:
             guest.boot()
             interface(guest)
+            dialogs(guest)
             smoke(guest)
             text_features(guest)
             annotations(guest)

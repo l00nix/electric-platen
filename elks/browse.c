@@ -1,38 +1,63 @@
+/* Share the real-mode far segment with the other dialogs and preview. */
+#pragma code_seg("EP_FILES", "FAR_DATA")
 /* Scan directories a screen at a time. Never change the process's working
    directory: that would move relative document and scratch-file paths. */
 #include "commands.h"
 #include <dirent.h>
+#include <time.h>
 #include <string.h>
 #include <sys/stat.h>
 
 enum { ROWS = 10, NAME = 14, ROOM = PATH_CAP };
 
-/* Close each scan before returning to the keyboard. The last slot tells
-   the caller whether the next page exists. */
-static int scan_names(char *folder, int start, char names[][NAME+2], uint32_t sizes[]) {
+/* Keep one small page from each pane. File metadata is read once per page. */
+enum { PER_PAGE = 8 };
+typedef struct {
+    char dirs[PER_PAGE][NAME+2], files[PER_PAGE][NAME+1];
+    uint32_t sizes[PER_PAGE];
+    time_t dates[PER_PAGE];
+    int count[2], more[2];
+} Listing;
+
+/* Always close the directory before waiting for input on a removable drive. */
+static int scan_names(char *folder, int *skip, Listing *list, int filter) {
     struct dirent *entry;
-    int count = 0;
+    int seen[2] = {0,0};
     size_t prefix = strlen(folder);
     DIR *dir = opendir(prefix ? folder : ".");
-    if (!dir) return -1;
+    if (!dir) return 0;
+    memset(list,0,sizeof *list);
     while ((entry = readdir(dir)) != NULL) {
-        int len = strlen(entry->d_name);
+        const char *name = entry->d_name, *dot;
+        int len = strlen(name), file, index;
         struct stat st;
-        if (!len || len > NAME || !strcmp(entry->d_name,".") || prefix+len+1 >= ROOM) continue;
-        if (start) { --start; continue; }
-        if (count == ROWS) { ++count; break; }
-        strcpy(names[count],entry->d_name);
-        strcpy(folder+prefix,entry->d_name);
-        sizes[count] = NONE;
-        if (!stat(folder,&st)) {
-            if (S_ISDIR(st.st_mode)) strcat(names[count],"/");
-            else if (S_ISREG(st.st_mode)) sizes[count] = st.st_size;
-        }
+        if (!len || len > NAME || !strcmp(name,".") || prefix+len+1 >= ROOM) continue;
+        strcpy(folder+prefix,name);
+        file = stat(folder,&st);
         folder[prefix] = 0;
-        ++count;
+        if (file || (!S_ISDIR(st.st_mode) && !S_ISREG(st.st_mode))) continue;
+        file = !S_ISDIR(st.st_mode);
+        if (file && filter != 3) {
+            dot = strrchr(name,'.');
+            if (!dot || ((filter == 2 || strcasecmp(dot,".doc")) &&
+                         (filter == 1 || strcasecmp(dot,".txt")))) continue;
+        }
+        if (seen[file]++ < skip[file]) continue;
+        index = list->count[file];
+        if (index == PER_PAGE) {
+            list->more[file] = 1;
+            if (list->more[0] && list->more[1]) break;
+            continue;
+        }
+        ++list->count[file];
+        if (file) {
+            strcpy(list->files[index],name);
+            list->sizes[index] = st.st_size;
+            list->dates[index] = st.st_mtime;
+        } else strcat(strcpy(list->dirs[index],name),"/");
     }
     closedir(dir);
-    return count;
+    return 1;
 }
 
 /* Move up without growing a path with repeated name/../ pairs. */
@@ -52,6 +77,7 @@ static void parent(char *folder) {
 /* Click a row to select it. Navigation keys still work without a mouse. */
 static int list_key(int *row, int shown) {
     int k = mouse_key();
+    if (k == CLICK && mouse_y == 15 && mouse_x >= 42) return mouse_x < 52 ? 13 : 27;
     if (k == CLICK && mouse_x >= 14 && mouse_x < 65 && mouse_y >= 5 && mouse_y < 5+shown) {
         *row = mouse_y-5;
         return 13;
@@ -63,7 +89,7 @@ static int list_key(int *row, int shown) {
 int list_move(int *row, int count) {
     int i = *row, first = i/ROWS*ROWS, chosen = i-first;
     int k;
-    overlay(15,"Up/Down Choose   Enter OK   Esc Cancel",NULL,1);
+    dialog_end(15,"Up/Down  Choose    Enter  OK    Esc  Cancel");
     k = list_key(&chosen,count-first < ROWS ? count-first : ROWS);
     if (k == 27 || k < 0) return -1;
     if (k == 13 || k == 10) { *row = first+chosen; return 1; }
@@ -75,80 +101,122 @@ int list_move(int *row, int count) {
     return 0;
 }
 
-/* Select a name or return an open directory for the user to type into. */
-static int browse(char *path) {
-    char folder[ROOM], names[ROWS][NAME+2];
-    uint32_t sizes[ROWS];
+/* Two digits for the date, independent of the host locale. */
+static void two(char *s, int v) {
+    s[0] = '0'+v/10%10;
+    s[1] = '0'+v%10;
+}
+
+/* Let the user type a path even when the folder cannot be listed. */
+int file_prompt(const char *caption, char *path) {
+    static const char *const views[] = {"Documents","Word","Text","All files"};
+    char folder[ROOM];
+    Listing list;
     const char *slash = strrchr(path,'/');
-    int page = 0, choice = 0, n = 0, rescan = 1;
+    int page[2] = {0,0}, choice = 0, rescan = 1, pane = -1, append = 0;
+    int filter = *caption == 'O' || !strncmp(caption,"Save As",7) ? 0 : 3;
     size_t prefix = slash ? (size_t)(slash-path)+1 : 0;
     memcpy(folder,path,prefix);
     folder[prefix] = 0;
     for (;;) {
-        int j, k, shown;
-        if (rescan) {
-            n = scan_names(folder,page,names,sizes);
-            if (n < 0) { message = "Cannot read directory."; return 0; }
-            rescan = 0;
-        }
-        shown = n > ROWS ? ROWS : n;
-        if (choice >= shown) choice = shown ? shown-1 : 0;
+        int j, k;
         prefix = strlen(folder);
-        overlay(4,prefix ? folder + (prefix > 44 ? prefix-44 : 0) : "./",NULL,1);
-        for (j=0; j<ROWS; ++j) {
-            char size[18] = "";
-            if (j < shown && sizes[j] != NONE) strcpy(decimal(size,sizes[j])," bytes");
-            overlay(j+5,j < shown ? names[j] : "",size,j == choice && shown);
+        if (rescan) {
+            if (!scan_names(folder,page,&list,filter))
+                return entry(caption,path,ROOM,0) && *path;
+            rescan = 0;
+            if (pane >= 0 && choice >= list.count[pane]) choice = 0;
         }
-        overlay(15,"Enter Open  PgUp/Dn  Backspace Up  Tab Type",NULL,1);
-        k = list_key(&choice,shown);
-        if (k < 0 || k == 27) return 0;
-        if (k == 9) { strcpy(path,folder); return 1; }
-        if (k == 8 || k == 127) {
-            parent(folder);
-            page = choice = 0;
-            rescan = 1;
-        } else if ((k == 13 || k == 10) && shown) {
-            const char *name = names[choice];
-            if (!strchr(name,'/')) {
-                strcpy(path,folder);
-                strcat(path,name);
-                return 2;
+        dialog_title(1,caption);
+        overlay(2,"File name",pane < 0 ? NULL : path+(strlen(path)>24 ? strlen(path)-24 : 0),0);
+        overlay(3,"Folder",NULL,0);
+        overlay(4,prefix ? folder+(prefix > 50 ? prefix-50 : 0) : "./",NULL,0);
+        overlay(5,"Folders          Files          Size       Changed",NULL,0);
+        for (j=0; j<PER_PAGE; ++j) {
+            char size[12] = "", date[10] = "";
+            if (j < list.count[1]) {
+                struct tm *tm = localtime(list.dates+j);
+                decimal(size,list.sizes[j]);
+                if (tm && list.dates[j]) {
+                    strcpy(date,"00/00/00");
+                    two(date,tm->tm_mon+1);
+                    two(date+3,tm->tm_mday);
+                    two(date+6,tm->tm_year);
+                }
             }
-            if (!strcmp(name,"../")) parent(folder);
-            else strcat(folder,name);
-            page = choice = 0;
+            file_row(j+6,pane < 0 || j != choice ? 0 : pane ? 30 : 13,
+                     list.dirs[j],list.files[j],size,date);
+        }
+        overlay(14,"Show   F2  Change filter",views[filter],0);
+        dialog_end(15,"Tab  Next    Enter  Open    Esc  Cancel    PgUp/Dn  Page    Backspace  Up");
+        if (pane < 0) {
+            k = field_input(2,25,41,path,ROOM,append ? 7 : 6);
+            append = 1;
+            if (k == 0 || k == 1) return k && *path;
+            if (k == DOWN) k = 9;
+            slash = strrchr(path,'/');
+            prefix = slash ? (size_t)(slash-path)+1 : 0;
+            if (prefix != strlen(folder) || strncmp(folder,path,prefix)) {
+                memcpy(folder,path,prefix);
+                folder[prefix] = 0;
+                page[0] = page[1] = 0;
+                rescan = 1;
+            }
+        } else k = mouse_key();
+        if (k == CLICK) {
+            if (mouse_y == 2) { pane = -1; continue; }
+            if (mouse_y == 14) k = PICK_FONT;
+            else if (mouse_y == 15 && mouse_x >= 42) {
+                if (mouse_x >= 52) return 0;
+                if (pane < 0) return *path != 0;
+                k = 13;
+            } else if (mouse_y >= 6 && mouse_y < 6+PER_PAGE && !rescan) {
+                pane = mouse_x >= 30;
+                choice = mouse_y-6;
+                if (choice >= list.count[pane]) { choice = 0; continue; }
+                k = 13;
+            } else continue;
+        }
+        if (k < 0 || k == 27) return 0;
+        if (k == PICK_FONT) {
+            filter = (filter+1)%4;
+            page[1] = choice = 0;
             rescan = 1;
-        } else if (k == HOME) { page = choice = 0; rescan = 1; }
-        else if ((k == NEXT || (k == DOWN && choice == ROWS-1)) && n > ROWS) {
-            page += ROWS;
+        } else if (k == 9 || k == BACK_TAB) {
+            if (k == BACK_TAB) pane = pane < 0 ? (list.count[0] ? 0 : 1) : pane ? -1 : 1;
+            else pane = pane < 0 ? 1 : pane == 1 && list.count[0] ? 0 : -1;
+            choice = 0;
+        } else if (k == LEFT || k == RIGHT) {
+            pane = k == RIGHT;
+            choice = 0;
+        } else if (pane < 0) continue;
+        else if (k == 8 || k == 127 || ((k == 13 || k == 10) && list.count[pane])) {
+            if (k == 8 || k == 127 || (!pane && !strcmp(list.dirs[choice],"../"))) parent(folder);
+            else if (pane) {
+                strcat(strcpy(path,folder),list.files[choice]);
+                return 1;
+            } else strcat(folder,list.dirs[choice]);
+            strcpy(path,folder);
+            page[0] = page[1] = choice = 0;
+            rescan = 1;
+        } else if (k == HOME) { page[pane] = choice = 0; rescan = 1; }
+        else if ((k == NEXT || (k == DOWN && choice == PER_PAGE-1)) && list.more[pane]) {
+            page[pane] += PER_PAGE;
             choice = 0;
             rescan = 1;
-        } else if ((k == PRIOR || (k == UP && !choice)) && page) {
-            page -= ROWS;
-            choice = k == UP ? ROWS-1 : 0;
+        } else if ((k == PRIOR || (k == UP && !choice)) && page[pane]) {
+            page[pane] -= PER_PAGE;
+            choice = k == UP ? PER_PAGE-1 : 0;
             rescan = 1;
         } else if (k == UP && choice) --choice;
-        else if (k == DOWN && choice+1 < shown) ++choice;
-        else if (k >= '!' && k <= 126 && shown) {
-            for (j=1; j<=shown; ++j) {
-                int pick = (choice+j)%shown;
-                if ((names[pick][0]|32) == (k|32)) { choice = pick; break; }
+        else if (k == DOWN && choice+1 < list.count[pane]) ++choice;
+        else if (k >= '!' && k <= 126) {
+            int count = list.count[pane];
+            for (j=1; j<=count; ++j) {
+                int pick = (choice+j)%count;
+                char ch = pane ? list.files[pick][0] : list.dirs[pick][0];
+                if ((ch|32) == (k|32)) { choice = pick; break; }
             }
         }
-    }
-}
-
-/* Tab lists the folder of the current path. A second Tab returns just
-   the folder with its trailing slash, ready for a new filename. */
-int file_prompt(const char *caption, char *path) {
-    int append = 0;
-    for (;;) {
-        int result = entry(caption,path,PATH_CAP,append ? 3 : 2);
-        if (result != 9) return result && *path;
-        result = browse(path);
-        display();
-        if (result != 1) return result == 2;
-        append = 1;
     }
 }

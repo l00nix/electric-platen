@@ -18,7 +18,7 @@ static int get_byte(int tail) {
         fd_set input;
         struct timeval wait = {0, 180000};
         FD_ZERO(&input); FD_SET(0, &input);
-        if (select(1, &input, NULL, NULL, &wait) <= 0) return 27;
+        if (select(1, &input, NULL, NULL, &wait) <= 0) return -2;
     }
     count = read(0, input_bytes, sizeof input_bytes);
     if (count > 0) {
@@ -63,13 +63,13 @@ int key(void) {
     if (c != 27) return c;
     c = get_byte(1);
     /* A second command can arrive in the same read as Escape. */
-    if (c >= 0 && c < 27) { --next_byte; return 27; }
+    if (c >= 0 && c <= 27) { --next_byte; return 27; }
     if (c == '[' || c == 'O') {
         c = get_byte(1);
         if (c == '[') {
             c = get_byte(1);
-            return c == 'A' ? HELP : c == 'B' ? TOGGLE_LAYOUT : c == 'C' ? FIND_NEXT :
-                   c == 'D' ? FONT : c == 'E' ? GO_PAGE : 0;
+            return c == 'A' ? HELP : c == 'B' ? PICK_FONT : c == 'C' ? FIND_NEXT :
+                   c == 'D' ? PICK_SIZE : c == 'E' ? GO_PAGE : 0;
         }
         while (c >= '0' && c <= '9') {
             n = (n % 100) * 10 + c - '0';
@@ -102,12 +102,14 @@ int key(void) {
             case 5: return PRIOR;
             case 6: return NEXT;
             case 11: return HELP;
-            case 12: return TOGGLE_LAYOUT;
+            case 12: return PICK_FONT;
             case 13: return FIND_NEXT;
-            case 14: return FONT;
+            case 14: return PICK_SIZE;
             case 15: return GO_PAGE;
             case 17: return RULER;
             case 18: return SHOW_ALL;
+            case 19: return MARK_TEXT;
+            case 20: return PAGE;
             case 21: return MENU;
             default: return 0;
             }
@@ -122,12 +124,14 @@ int key(void) {
     case 'F': return END;
     case 'j': case '0': return MENU;
     case 'a': case 'P': return HELP;
-    case 'b': case 'Q': return TOGGLE_LAYOUT;
+    case 'b': case 'Q': return PICK_FONT;
     case 'c': case 'R': return FIND_NEXT;
-    case 'd': case 'S': return FONT;
+    case 'd': case 'S': return PICK_SIZE;
     case 'e': return GO_PAGE;
     case 'f': return RULER;
     case 'g': return SHOW_ALL;
+    case 'h': return MARK_TEXT;
+    case 'i': return PAGE;
     default: return 27;
     }
 }

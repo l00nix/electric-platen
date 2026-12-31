@@ -44,7 +44,11 @@ int generate_list(int k) {
 /* Batch output takes signals. Live export also accepts Escape. */
 static int stop_pdf(void *context, unsigned page) {
     (void)context;
-    (void)page;
+    if (interactive) {
+        char notice[52] = "Writing PDF page ";
+        strcpy(decimal(notice+17,page),"    Esc  Cancel");
+        dialog_hint(notice);
+    }
     return stopped || (interactive && cancelled());
 }
 
@@ -53,12 +57,12 @@ static int stop_pdf(void *context, unsigned page) {
 const char *paper(int k, int graphics, char *path, char *destination) {
     const char *problem = NULL;
     PrintPages *pages;
-    typewriter = k == PRINT_FILE || (k == CTRL('P') && !graphics);
+    typewriter = k == PRINT_FILE || k == PRINT_DEVICE || (k == CTRL('P') && !graphics);
     pages = print_begin(&ed.document);
     if (!pages) problem = "Not enough memory to lay out the pages.";
     else {
         if (k == CTRL('P')) problem = preview(pages,graphics,path);
-        else if (k == PRINT_FILE) problem = plain_print(pages,destination);
+        else if (k == PRINT_FILE || k == PRINT_DEVICE) problem = plain_print(pages,destination,k == PRINT_DEVICE);
         else {
             int cancelled = 0;
             PdfWishes wishes;

@@ -10,13 +10,14 @@
 enum { UP = 256, DOWN, RIGHT, LEFT, HOME, END, DEL, PRIOR, NEXT, MENU, HELP,
        CENTER, FLUSH_LEFT, FLUSH_RIGHT, JUSTIFY, TOP, BOTTOM,
        FIND_NEXT, REPLACE_ALL, WORD_COUNT, GO_LINE,
-       PAGE, COLUMN, SECTION, FONT, PARAGRAPH, TABS, BORDER, HEADER, FRAME,
+       PAGE, CHOOSE_BREAK, FONT, PARAGRAPH, TABS, BORDER, HEADER, FRAME,
        MARGINS, COLUMNS, PAGE_NUMBERS, SEARCH_OPTIONS, VIEW_OPTIONS, INDEX_OPTIONS, CONTENTS_OPTIONS,
        FOOTNOTE, ANNOTATION, OTHER_END, BOOKMARK, GOTO_MARK, REMOVE_MARK, FILE_INSERT,
        MARK_ENTRY, HEADING, MAKE_INDEX, MAKE_TOC, ATTACH, APPLY_STYLE, DETACH, PICTURE,
        PDF_EXPORT, PRINT_FILE, OVERTYPE, PREV_WORD, NEXT_WORD, PREV_PARA, NEXT_PARA,
        FIND_PREVIOUS, CLICK, DRAG, TOGGLE_LAYOUT, ABOUT, DEFINE_STYLE, GO_PAGE,
-       BAD_LETTER, BACK_TAB, RULER, DROP, SHOW_ALL, SHOW_RULER, BREAKS, PICK_FONT, PICK_SIZE };
+       BAD_LETTER, BACK_TAB, RULER, DROP, SHOW_ALL, SHOW_RULER, BREAKS, PICK_FONT, PICK_SIZE,
+       MARK_TEXT, GO_PARA, RIBBON_SWITCH, STATUS_SWITCH, PRINTER_SETUP, PRINT_DEVICE, MANUAL, RECORD_STYLE };
 
 extern Editor ed;
 extern LineBreaker layout;
@@ -36,7 +37,9 @@ char *decimal(char *out, uint32_t n);
 void show_number(const char *what, uint32_t n);
 int search_command(int k);
 void word_count(void);
+void manual(void);
 void go_to(int line);
+void go_to_text(const char *s, int line);
 int settings(int k);
 int ruler_tab(int *values);
 void options(int k);
@@ -50,6 +53,13 @@ int mark_entry(int k);
 int add_picture(char *document);
 int sheet_command(int k, char *document);
 const char *read_styles(char *document, const char *name, uint16_t *number);
+int choose_action(int command);
+void dialog_field(int y, const char *name, const char *value, int active, int kind);
+void file_row(int y, int x, const char *folder, const char *name, const char *size, const char *date);
+void dialog_title(int y, const char *name);
+void dialog_end(int y, const char *hint);
+void dialog_hint(const char *hint);
+unsigned count_folios(int *complete);
 void overlay(int y, const char *left, const char *right, int chosen);
 int field_input(int y, int x, int width, char *text, int capacity, int form);
 extern volatile int stopped;

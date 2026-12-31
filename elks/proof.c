@@ -14,6 +14,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <fcntl.h>
+#include <termios.h>
 
 enum { WIDTH = 640, ROWS = PREVIEW_ROWS };
 #define HEIGHT (ega ? 322 : 184)
@@ -108,7 +109,7 @@ static void draw_picture(void *context, const PrintPicture *part) {
 
 /* Rasterise only visible picture rows, after the editable cells have been
    painted. Missing files and memory pressure leave the labelled frame. */
-int layout_pictures(Sheets *book, const Sheet *page, int first, int origin, char *path) {
+int layout_pictures(Sheets *book, const Sheet *page, int first, int body_top, int last_row, int origin, char *path) {
     Pictures pictures = {NULL,NULL,""};
     int painted = 0;
     size_t i;
@@ -124,7 +125,7 @@ int layout_pictures(Sheets *book, const Sheet *page, int first, int origin, char
         unsigned j;
         PictureImage *image;
         long above;
-        if (part->kind != ROW_PICTURE || y < 0 || y >= (ega ? 20 : 16) || (part->flags & PIECE_IS_SOURCE)) continue;
+        if (part->kind != ROW_PICTURE || y < 0 || y > last_row-body_top || (part->flags & PIECE_IS_SOURCE)) continue;
         line = piece_line(book,page,part);
         if (!picture_link(&layout,line.start,&link) || !link.name_length || link.name_length >= sizeof name) continue;
         for (j=0; j<link.name_length; ++j) name[j] = text_byte(&layout.text,link.name+j);
@@ -132,10 +133,11 @@ int layout_pictures(Sheets *book, const Sheet *page, int first, int origin, char
         image = picture(&pictures,name);
         if (!image) continue;
         x = (origin+part->left+line.left_edge+line.moved)*8;
-        top = (ega ? 28 : 16)+pitch*y;
+        top = (ega ? 28 : 16)+pitch*(y+body_top-3);
         above = top-(long)pitch*part->part;
         raster(image,x,x+8*line.picture_width,above,above+(long)pitch*line.picture_rows,
-               top,top+pitch,8,(COLS-1)*8);
+               top < 8 ? 8 : top,top+pitch > HEIGHT-8 && !ega ? HEIGHT-8 : top+pitch,
+               8,(COLS-1)*8);
         painted = 1;
     }
     picture_image_close(pictures.image);
@@ -313,7 +315,7 @@ static void text_run_on_page(void *file, const PrintRun *run) {
 
 /* Paginated plain text. Share the terminal's typewriter and buffer.
    Blank rows after the last printed line are covered by the form feed. */
-static int put_sheet(PrintPages *pages, unsigned page, int fd, int rows) {
+static int put_sheet(PrintPages *pages, unsigned page, int fd, int rows, int crlf) {
     int first, i, pending = 0;
     PrintOutput output;
     memset(&output,0,sizeof output);
@@ -333,10 +335,10 @@ static int put_sheet(PrintPages *pages, unsigned page, int fd, int rows) {
             while (n && line[n-1]==' ') --n;
             if (!n) { ++pending; continue; }
             while (pending) {
-                if (write(fd,"\r\n",2) != 2) return 0;
+                if (write(fd,crlf ? "\r\n" : "\n",1+crlf) != 1+crlf) return 0;
                 --pending;
             }
-            line[n++] = '\r';
+            if (crlf) line[n++] = '\r';
             line[n++] = '\n';
             if (write(fd,line,n) != n) return 0;
         }
@@ -344,23 +346,28 @@ static int put_sheet(PrintPages *pages, unsigned page, int fd, int rows) {
     return write(fd,"\f",1) == 1;
 }
 
-/* Write a new regular file only. The editor never opens a print device. */
-const char *plain_print(PrintPages *pages, const char *path) {
-    int fd = open(path,O_WRONLY|O_CREAT|O_EXCL,0666);
+/* Devices are explicitly chosen and confirmed. Never create or unlink one. */
+const char *plain_print(PrintPages *pages, const char *path, int device) {
+    int fd = device ? open(path,O_WRONLY|O_NOCTTY|O_EXCL) : open(path,O_WRONLY|O_CREAT|O_EXCL,0666);
     int32_t width, height;
     unsigned page = 0;
-    int failed = 0, aborted = 0;
-    if (fd < 0) return "Cannot create print file.";
+    int failed = 0, aborted = 0, crlf = 1;
+    struct termios tty;
+    if (fd < 0) return device ? "Cannot open printer port." : "Cannot create print file.";
+    /* A cooked serial line already inserts CR before each LF. */
+    if (device && !tcgetattr(fd,&tty) && (tty.c_oflag & OPOST) && (tty.c_oflag & ONLCR))
+        crlf = 0;
     while (print_paper(pages,page,&width,&height)) {
         if (stopped || (interactive && cancelled())) { aborted = failed = 1; break; }
         if (width <= 0 || width > (long)CARRIAGE*PRINT_CELL || height <= 0 || height > 65535L ||
-            !put_sheet(pages,page,fd,(int)((height+PRINT_ROW-1)/PRINT_ROW)) || page == 65534u) {
+            !put_sheet(pages,page,fd,(int)((height+PRINT_ROW-1)/PRINT_ROW),crlf) || page == 65534u) {
             failed = 1;
             break;
         }
         ++page;
     }
     if (close(fd) || !page || print_failed(pages) || store_failed() || format_damage()) failed = 1;
+    if (device) return failed ? "Print interrupted. Check the printer before trying again." : NULL;
     if (failed) unlink(path);
     sync();
     if (aborted) return "Cancelled.";

@@ -1,4 +1,4 @@
-"""Pack the ELKS preview and retain WLINK's short calls only where the signed displacement fits.
+"""Pack the ELKS dialogs and preview and retain WLINK's short calls only where the signed displacement fits.
 
 A relative 16-bit call normally wraps IP. QEMU TCG can instead execute
 code 64 KiB away. Compare WLINK's two link modes, keeping the far call
@@ -9,8 +9,8 @@ from struct import pack_into, unpack_from
 import sys
 
 
-def pack_preview(path):
-    """Make EP_PREVIEW match Watcom's far tables before WLINK lays it out.
+def pack_far(path):
+    """Make a named code segment match Watcom's far tables before WLINK lays it out.
 
     In 8086 real mode instructions and tables can occupy the same segment.
     The code_seg pragma chooses the class but WCC emits byte-aligned public
@@ -34,15 +34,15 @@ def pack_preview(path):
                 pos += 1 + size
         elif kind == 0x98 and length == 7:  # 16-bit SEGDEF, short name indices
             attr, size, name, cls, _ = unpack_from("<BHBBB", obj, pos)
-            if names[name] == b"EP_PREVIEW":
+            if names[name] in (b"EP_PREVIEW", b"EP_FILES", b"EP_FORMS", b"EP_STYLES", b"EP_TOOLS", b"EP_WINDOWS"):
                 if names[cls] != b"FAR_DATA" or attr != 0x28 or not size or sum(obj[start:end]) % 256:
-                    raise ValueError("Unexpected preview segment")
+                    raise ValueError("Unexpected far segment")
                 obj[pos] = 0x60
                 obj[end-1] = -sum(obj[start:end-1]) % 256
                 matches += 1
         start = end
     if matches != 1:
-        raise ValueError("Expected one Watcom EP_PREVIEW segment")
+        raise ValueError("Expected one named Watcom far code segment")
     path.write_bytes(obj)
 
 
@@ -119,8 +119,8 @@ def compact(program, fast):
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "--preview":
-        pack_preview(Path(sys.argv[2]))
+    if sys.argv[1] == "--far":
+        pack_far(Path(sys.argv[2]))
     else:
         path = Path(sys.argv[1])
         path.write_bytes(compact(path.read_bytes(), Path(sys.argv[2]).read_bytes()))

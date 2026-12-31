@@ -1,6 +1,9 @@
+/* Share the real-mode far segment with the other dialogs and preview. */
+#pragma code_seg("EP_FORMS", "FAR_DATA")
 /* Keyboard and mouse forms shared by text and both graphics modes. Values are
    applied through the upstream editor in one undo step per dialog. */
 #include "commands.h"
+#include "insert.h"
 #include "properties.h"
 #include "view_settings.h"
 #include <string.h>
@@ -19,7 +22,10 @@ typedef struct {
 } Field;
 
 static const char yes_no[] = "No|Yes";
+static const char colors[] = "Black|Red|Green|Blue|Violet|Magenta|Yellow|White";
 static const Field __far letters[] = {
+    {"Bold",BOLD,CHOICE,yes_no},{"Italic",ITALIC,CHOICE,yes_no},
+    {"Underline",UNDERLINE,CHOICE,yes_no},
     {"Font",FONT_NUMBER,FACE,"Courier|Helvetica|Times"},
     {"Size (pt)",SIZE_HALF_POINTS,HALF_POINTS,NULL},
     {"Strikeout",STRIKE,CHOICE,yes_no},
@@ -31,6 +37,7 @@ static const Field __far letters[] = {
     {"",0,0,NULL}
 };
 static const Field __far paragraphs[] = {
+    {"Alignment",ALIGNMENT,CHOICE,"Left|Center|Right|Justified"},
     {"Left indent (in)",INDENT_LEFT,INCHES,NULL},
     {"Right indent (in)",INDENT_RIGHT,INCHES,NULL},
     {"First line (+/- in)",INDENT_FIRST,INCHES,NULL},
@@ -90,7 +97,9 @@ static const Field __far borders[] = {
     {"Style",BORDER_STYLE,CHOICE,"Single|Bold|Double|Solid"},
     {"Left",BORDER_LEFT,CHOICE,yes_no},{"Right",BORDER_RIGHT,CHOICE,yes_no},
     {"Above",BORDER_ABOVE,CHOICE,yes_no},{"Below",BORDER_BELOW,CHOICE,yes_no},
+    {"Line color",BORDER_COLOR,CHOICE,colors},
     {"Shading (%)",BORDER_SHADING,INTEGER,NULL},
+    {"Shading color",SHADING_COLOR,CHOICE,colors},
     {"",0,0,NULL}
 };
 static const Field __far tabs[] = {
@@ -106,6 +115,10 @@ static const Field __far finding[] = {
     {"Direction",2,CHOICE,"Forward|Backward"},
     {"",0,0,NULL}
 };
+static const Field __far printing[] = {
+    {"Editing widths",0,CHOICE,"TTY|PDF"},
+    {"",0,0,NULL}
+};
 static const Field __far viewing[] = {
     {"Show spaces",0,CHOICE,yes_no},
     {"Show tabs",1,CHOICE,yes_no},
@@ -114,6 +127,9 @@ static const Field __far viewing[] = {
     {"Show hidden text",4,CHOICE,yes_no},
     {"Text colors",5,CHOICE,SCHEME_NAMES},
     {"Start in Layout",6,CHOICE,yes_no},
+    {"Ribbon",8,CHOICE,yes_no},{"Status bar",9,CHOICE,yes_no},
+    {"Vertical scroll",10,CHOICE,yes_no},{"Horizontal scroll",11,CHOICE,yes_no},
+    {"Show line numbers",12,CHOICE,yes_no},
     {"Save choices now",7,CHOICE,yes_no},
     {"",0,0,NULL}
 };
@@ -135,7 +151,7 @@ static const Field __far contents_fields[] = {
 static const Field __far *const forms[] = {
     letters,paragraphs,tabs,borders,headers,frame,margins,columns,numbers,finding,viewing,index_fields,contents_fields
 };
-static const char *const titles[] = {"Font","Paragraph","Tab stops","Borders","Header or footer",
+static const char *const titles[] = {"Format Character","Format Paragraph","Format Tabs","Format Borders","Header or footer",
                                      "Position (arrows or inches)","Margins and paper","Section and columns","Page numbers","Search options","Preferences","Index","Table of contents"};
 
 /* Font numbers are the three families in the upstream PDF description. */
@@ -202,27 +218,30 @@ static long cycle(const Field __far *f, long old, int back) {
 /* Show only the active dialog. Moving away validates the current field.
    Nothing reaches the document until Enter is pressed. */
 static int form(int k, long *values, int omit_last) {
-    const Field __far *fields = forms[k-FONT];
-    const char *hint = "Tab Move  Arrows Choose   [Enter OK] [Esc Back]";
+    const Field __far *fields = k == PRINTER_SETUP ? printing : forms[k-FONT];
+    const char *hint = "Tab  Next    Arrows  Choose    Space  Change    Enter  OK    Esc  Cancel";
     int count = 0, active = 0, start, i;
     while (fields[count].label[0]) ++count;
     count -= omit_last;
-    start = 4 + (8-count)/2;
+    start = 1 + (14-count)/2;
     for (;;) {
         char text[19];
         const Field __far *f = fields + active;
         long *v = values + f->prop;
         int c;
-        overlay(start, titles[k-FONT], NULL, 1);
+        dialog_title(start,k == PRINTER_SETUP ? "Printer Setup" : titles[k-FONT]);
+        overlay(start+1,"",NULL,0);
         for (i = 0; i < count; ++i) {
             char caption[25];
             int j;
             for (j=0; j<24 && fields[i].label[j]; ++j) caption[j] = fields[i].label[j];
             caption[j] = 0;
             render(text,fields+i,values[fields[i].prop]);
-            overlay(start+1+i,caption,text,i == active);
+            dialog_field(start+2+i,caption,text,i == active,
+                         fields[i].choices == yes_no ? 2 : fields[i].choices != NULL);
         }
-        overlay(start+count+1, hint, NULL, 1);
+        overlay(start+count+2,"",NULL,0);
+        dialog_end(start+count+3,hint);
         if (f->choices && f->kind < VERTICAL) {
             c = mouse_key();
             if (c == LEFT || c == RIGHT || c == ' ') {
@@ -233,7 +252,7 @@ static int form(int k, long *values, int omit_last) {
             char before[19];
             render(text,f,*v);
             strcpy(before,text);
-            c = field_input(start+1+active,42,18,text,sizeof text,f->choices ? 4 : 1);
+            c = field_input(start+2+active,42,18,text,sizeof text,f->choices ? 4 : 1);
             if (!c) return 0;
             if (f->choices && (c == LEFT || c == RIGHT || c == ' ')) {
                 *v = cycle(f,*v,c == LEFT);
@@ -252,12 +271,12 @@ static int form(int k, long *values, int omit_last) {
             }
         }
         if (c == CLICK && mouse_x >= 14 && mouse_x < 65) {
-            int row = mouse_y-start-1;
-            if (row == count && mouse_x >= 42) return mouse_x < 53;
+            int row = mouse_y-start-2;
+            if (row == count+1 && mouse_x >= 42) return mouse_x < 52;
             if (row >= 0 && row < count) {
                 active = row;
                 f = fields + active;
-                if (f->choices && mouse_x >= 41)
+                if (f->choices && (mouse_x >= 41 || f->choices == yes_no))
                     values[f->prop] = cycle(f,values[f->prop],0);
             }
             continue;
@@ -297,6 +316,9 @@ int settings(int k) {
     }
     memcpy(values,old,sizeof old);
     if (!form(k,values,0)) return EDIT_NOTHING;
+    if (k == FONT && values[UNDERLINE] == 1 && values[DOUBLE_UNDERLINE] == 1) {
+        values[old[DOUBLE_UNDERLINE] == 1 ? DOUBLE_UNDERLINE : UNDERLINE] = 0;
+    }
     for (i = 0; i < MOST_PROPERTIES; ++i) {
         if (k != TABS && values[i] == old[i]) values[i] = SECTION_MIXED;
         if (values[i] != SECTION_MIXED) modified = 1;
@@ -317,7 +339,7 @@ unsigned char scheme;
 int scheme_ink(int color) {
     int part = 0, pair;
     if (color >= HOT) {
-        static const unsigned char special[] = {0x74,0x1f,0x70,0x4f,0x70};
+        static const unsigned char special[] = {0x74,0x1f,0x70,0x4f,0x70,0x00,0x78,0x3f,0x71};
         return special[color-HOT];
     }
     if (!scheme && color == SELECTED) return 0x70;
@@ -354,7 +376,7 @@ static int view_file(int save) {
             return 0;
         }
         for (i=4; i<11; ++i) {
-            if (before[i] >= (i==9 ? sizeof schemes / sizeof *schemes : 2)) {
+            if (before[i] >= (i==9 ? sizeof schemes / sizeof *schemes : i==10 ? 64 : 2)) {
                 close(fd);
                 return 0;
             }
@@ -367,7 +389,12 @@ static int view_file(int save) {
             view_settings.printed_breaks = before[7];
             view_settings.hidden_text = before[8];
             scheme = before[9];
-            view_settings.layout = before[10];
+            view_settings.layout = before[10] & 1;
+            view_settings.ribbon = !(before[10] & 2);
+            view_settings.status_bar = !(before[10] & 4);
+            view_settings.vertical_scroll = !(before[10] & 8);
+            view_settings.horizontal_scroll = !(before[10] & 16);
+            view_settings.line_numbers = !(before[10] & 32);
             return 1;
         }
         if (lseek(fd,0,SEEK_SET) != 0) { close(fd); return 0; }
@@ -382,13 +409,17 @@ static int view_file(int save) {
     record[7] = view_settings.printed_breaks;
     record[8] = view_settings.hidden_text;
     record[9] = scheme;
-    record[10] = view_settings.layout;
+    /* Keep old 0/1 records valid. Each additional bit hides one control. */
+    record[10] = view_settings.layout | !view_settings.ribbon * 2 | !view_settings.status_bar * 4 |
+        !view_settings.vertical_scroll * 8 | !view_settings.horizontal_scroll * 16 | !view_settings.line_numbers * 32;
     ok = write(fd,record,sizeof record) == sizeof record;
     return close(fd) == 0 && ok;
 }
 
 /* Batch printing and list generation never depend on screen settings. */
 void load_view(void) {
+    view_settings.ribbon = view_settings.status_bar = view_settings.line_numbers = 1;
+    view_settings.vertical_scroll = view_settings.horizontal_scroll = 1;
     view_settings.hidden_text = 1;
     view_file(0);
 }
@@ -396,8 +427,11 @@ void load_view(void) {
 /* Search direction and screen marks are session preferences, outside
    the undo history. They never change bytes stored in the document. */
 void options(int k) {
-    long values[8];
-    if (k == SEARCH_OPTIONS) {
+    long values[13];
+    if (k == PRINTER_SETUP) {
+        values[0] = view_settings.printed_breaks;
+        if (form(k,values,0)) view_settings.printed_breaks = values[0];
+    } else if (k == SEARCH_OPTIONS) {
         values[0] = match_case;
         values[1] = whole_word;
         values[2] = backwards;
@@ -414,6 +448,11 @@ void options(int k) {
         values[5] = scheme;
         values[6] = view_settings.layout;
         values[7] = 0;
+        values[8] = view_settings.ribbon;
+        values[9] = view_settings.status_bar;
+        values[10] = view_settings.vertical_scroll;
+        values[11] = view_settings.horizontal_scroll;
+        values[12] = view_settings.line_numbers;
         if (!form(k,values,0)) return;
         view_settings.spaces = values[0];
         view_settings.tabs = values[1];
@@ -422,6 +461,11 @@ void options(int k) {
         view_settings.hidden_text = values[4];
         scheme = values[5];
         view_settings.layout = values[6];
+        view_settings.ribbon = values[8];
+        view_settings.status_bar = values[9];
+        view_settings.vertical_scroll = values[10];
+        view_settings.horizontal_scroll = values[11];
+        view_settings.line_numbers = values[12];
         if (values[7]) message = view_file(1) ? "Saved preferences." : "Cannot save preferences in HOME.";
     }
 }
@@ -444,4 +488,45 @@ int list_options(int index, ListLook *look) {
     look->capitals = values[2];
     look->at_end = update || values[3];
     return 1;
+}
+
+/* Breaks and style actions are mutually exclusive. Keep the short list
+   in one window and accept the initial letter as well as the arrow keys. */
+int choose_action(int command) {
+    static const char *const breaks[] = {
+        "Page break", "Column break", "Next page section", "Same page section",
+        "Even page section", "Odd page section"
+    };
+    static const char *const styles[] = {
+        "Letters", "Paragraph", "Section", "Edit from cursor", "Delete definition"
+    };
+    static const unsigned char types[] = {
+        BREAK_PAGE, BREAK_COLUMN, BREAK_NEXT_PAGE, BREAK_SAME_PAGE, BREAK_EVEN_PAGE, BREAK_ODD_PAGE
+    };
+    int split = command == CHOOSE_BREAK, chosen = 0;
+    int n = split ? 6 : command == RECORD_STYLE ? 3 : 5;
+    const char *const *items = split ? breaks : styles;
+    dialog_title(5,split ? "Break" : command == RECORD_STYLE ? "Record Style" : "Define Styles");
+    for (;;) {
+        int i, k;
+        for (i=0; i<n; ++i) overlay(6+i,items[i],NULL,i == chosen);
+        dialog_end(6+n,"Up/Down  Choose    Enter  OK    Esc  Cancel");
+        k = mouse_key();
+        if (k == CLICK) {
+            if (mouse_y == 6+n && mouse_x >= 42) k = mouse_x < 52 ? 13 : 27;
+            else if (mouse_y >= 6 && mouse_y < 6+n && mouse_x >= 13 && mouse_x < 67) {
+                chosen = mouse_y-6;
+                k = 13;
+            }
+        }
+        if (k == 27 || k < 0) return -1;
+        if (k == UP || k == BACK_TAB) chosen = (chosen+n-1)%n;
+        else if (k == DOWN || k == 9) chosen = (chosen+1)%n;
+        else if (k == 13 || k == 10) break;
+        else {
+            for (i=0; i<n; ++i) if ((items[i][0]|32) == (k|32)) break;
+            if (i < n) { chosen = i; break; }
+        }
+    }
+    return split ? types[chosen] : (items[chosen][0]|32);
 }

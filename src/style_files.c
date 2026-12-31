@@ -395,6 +395,8 @@ const char *style_put(Editor *editor, uint32_t cursor, const Style *style) {
     return change_sheet(editor, cursor, style, style->code);
 }
 
+#endif
+
 /* 1 if a format names a style, or came from it. */
 static int identifies(int table, unsigned format, int code) {
     size_t length;
@@ -458,6 +460,7 @@ int style_in_use(const Editor *editor, int code) {
     return 0;
 }
 
+#ifndef __ELKS__
 const char *style_delete(Editor *editor, uint32_t cursor, int code) {
     if (!style_find(styles_sheet(editor->document.shown_sheet), code)) return "Choose a style to delete.";
     if (style_in_use(editor, code)) return "This style is in use. Give that text another style before deleting it.";

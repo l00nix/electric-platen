@@ -15,6 +15,9 @@ typedef struct {
     uint32_t from, until;  /* The section's text. */
     int count, width, gap, height, whole; /* Its text columns; `whole` is as wide as all of them. */
     unsigned start;        /* SECTION_START */
+#ifdef __ELKS__
+    int end_notes;         /* Its notes flow after the section instead of standing at the foot. */
+#endif
     uint16_t first_number; /* SECTION_CONTINUES if it goes on. */
     int top_margin, left_margin, paper_width, paper_height, header_row, footer_row;
     int32_t text_twips, left_twips, paper_twips; /* The width of the text, the left margin and the paper. */
@@ -44,11 +47,25 @@ typedef struct {
     int16_t part, width;   /* `width` is what the line was broken in, or 0 for its own. */
 } FlowPlace;
 
+#ifdef __ELKS__
+/* A note can go on after the sheet containing its number, without keeping a list of notes. */
+typedef struct {
+    FlowPlace at;          /* The next row of its words; start 0 means it has not been broken yet. */
+    unsigned next, until;  /* Its order in NOTE_TEXT links, and the last number admitted with the body. */
+    unsigned is_endnotes : 1; /* Section notes use the same row walker, without joining the footnotes. */
+    unsigned needs_rule : 1;  /* End notes have one separator before their first row. */
+} SheetNotes;
+
+#endif
 /* Where a sheet starts, and all that depends on the sheets before it. */
 typedef struct {
     FlowPlace first;
+#ifdef __ELKS__
+    SheetNotes notes;      /* Words still owed to numbers on earlier sheets. */
+    SheetNotes endnotes;   /* Section notes in progress while the body waits at its section break. */
+#endif
     uint32_t top;          /* Its upper edge, in rows from the start of the document. */
-    uint32_t seen;         /* All of this depends on the text before this place, and on nothing behind it. */
+    uint32_t seen;         /* Body text read before this point; note edits are mapped back to their references separately. */
     uint16_t number;       /* The number printed on the sheet before. */
     unsigned starts_section : 1;
     unsigned is_empty : 1;  /* An empty sheet comes before a section that must start on an odd or even page. */
@@ -69,7 +86,7 @@ typedef struct {
     int height, body_top, body_height;
     SheetSection section;  /* At its top. */
     SheetPoint after;      /* The next sheet; its place is behind the text if there is none. */
-    SheetPiece *pieces;    /* In the order of the text, and then the headers and footers. */
+    SheetPiece *pieces;    /* Body rows and the notes below each column, then headers and footers. */
     size_t count, room;
     unsigned used;         /* When it was last asked for. */
     uint32_t narrow_from, narrow_until; /* The text of the lines that were tried in other widths than their own; the first is larger if there are none. */
@@ -91,6 +108,9 @@ typedef struct {
     uint32_t from, behind;
     /* What it was worked out from: the text's length, a sum of its links and settings, the printer, and the day if a date is printed. */
     uint32_t length, sum;
+#ifdef __ELKS__
+    uint32_t note_sum;     /* Moved reference and text links also change where kept notes belong. */
+#endif
     char printer[PRINTER_NAME_ROOM];
     int unit, clock_fields, day;
     /* As in Sheets: */

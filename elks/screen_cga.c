@@ -370,7 +370,7 @@ static Video cell(int x, int y) {
    get the shape or its inverse. Each pair has one color a subset of the
    other, so EGA needs just one write per scanline. */
 static unsigned ega_ink(int attr) {
-    static const unsigned char pairs[] = {0x70,0x3f,0x1b,0x0f,0x74,0x1f,0x70,0x4f,0x70};
+    static const unsigned char pairs[] = {0x70,0x3f,0x1b,0x0f,0x74,0x1f,0x70,0x4f,0x70,0x00,0x78,0x3f,0x71};
     int pair = attr >= BAR ? pairs[attr-BAR] : (attr & SELECTED) ? 0x70 :
                (attr & BRIGHT) ? 0x1f : 0x17;
     int bg = pair >> 4, fg = pair & 15;
@@ -395,7 +395,7 @@ void cga_draw(int x, int y, unsigned ch, int attr) {
     int i;
     if (ega) mask = ega_ink(attr);
     if (attr >= BAR) {
-        if (!ega && (attr == BAR || attr == TRACK || attr == BUTTON || attr == HOT || attr == CLOSE)) mask = 255;
+        if (!ega && (attr == BAR || attr == TRACK || attr == BUTTON || attr == DIMMED || attr == EDGE || attr == HOT || attr == CLOSE)) mask = 255;
         attr = (attr == CHOSEN || attr == HOT || attr == CLOSE) ? BRIGHT : NORMAL;
     } else if (attr & SELECTED) mask = 255;
     /* Most cells in a repaint are spaces. Skip font and style work on

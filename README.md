@@ -10,6 +10,8 @@ For the original DOS and desktop Linux editions, visit [ZeroBaud’s upstream re
 
 ## Try the development build
 
+**Check F1 for your build’s keys.** This page describes the `elks` branch. The earlier nightly `0.6.4-537d672` still uses F2 for Layout, Ctrl-K to mark and Ctrl-D to delete forward. The [manual for that build](https://github.com/l00nix/electric-platen/blob/537d672/elks/ep.1) lists its other shortcuts.
+
 **Nightly for testing.** The [8088retro nightly catalogue](http://ept.8088retro.com/nightly/index) carries `ep`. Track the submission to [ept-repo.com](http://ept-repo.com) in [EPT pull request #38](https://github.com/sammothxc/ept/pull/38).
 
 With EPT 2.6 or newer, keep your primary repository first in `/etc/ept.cfg`. If you trust 8088retro, add its line below the primary, as shown here.
@@ -27,30 +29,35 @@ man ep
 ep
 ```
 
-Read the [manual online](http://ept.8088retro.com/man/ep) before installing, or use `man ep` if your network manual lookup points to 8088retro. The package installs just `/bin/ep` and `/lib/man1/ep.1` (about 243 KiB combined). Allow about 263 KiB of available program memory and a kernel with `CONFIG_EXEC_OS2=y`. See [memory and build](#memory-and-build) for 512 KiB machines.
+Read the [manual online](http://ept.8088retro.com/man/ep) before installing, or use `man ep` if your network manual lookup points to 8088retro. The package installs just `/bin/ep` and `/lib/man1/ep.1` (about 264 KiB combined when built from this branch). This build requires a kernel with `CONFIG_EXEC_OS2=y` and 279 KiB of program memory plus space for arguments and environment variables. See [memory and build](#memory-and-build) for 512 KiB machines.
 
 ## Feature comparison
 
-The comparison uses 0.6.4, the last upstream DOS release for pre-386 PCs. ✅ means working, 🟡 means partial or still awaiting hardware tests, and ❌ means unavailable.
+The baseline is ZeroBaud’s DOS version 0.6.4. The ELKS build also includes the [later page-bottom footnote changes](https://github.com/ZeroBaud/electric-platen/commit/7420a15) and its own viewer for the ELKS manual. ✅ means implemented, 🟡 marks a limitation or unverified hardware, and ❌ means unavailable.
 
 | Feature | ELKS status |
 |---|---|
-| Word for DOS DOC and plain text | ✅ Open, edit, save and save as. Word for Windows DOC and DOCX are outside the supported formats. |
-| Editing | ✅ Selection, cut, copy, paste, undo, redo, find, replace and word count. |
-| Formatting and styles | ✅ Fonts, paragraphs, margins, tabs, borders, headers, footers and STY sheets. |
-| Draft and editable Layout | ✅ F2 switches views. Layout shows page boundaries, columns and positioned frames. Both use fixed cells. |
-| Document tools | ✅ Bookmarks, footnotes, annotations, index and table of contents. |
-| Linked pictures | 🟡 PCX and SCR images in CGA and EGA Layout. Text mode shows placeholders. |
-| Preview and export | ✅ Print preview, graphics zoom, PDF and paginated plain-text output. All nine sample PDFs matched the 0.6.4 reference files byte for byte. |
-| Text mode and CGA | ✅ Text by default. Native 640×200 monochrome CGA with `-g` on local `tty1`. |
-| EGA | 🟡 Native 640×350 color graphics with `-ega` on `tty1`. Tested in QEMU using VGA compatibility mode. Original EGA hardware still needs testing. |
-| Menus and status bars | 🟡 Seven upstream menu headings, font and size lists, alignment and emphasis buttons, scroll bars and page-relative Draft status. Some dialogs, commands and shortcuts differ. |
-| Display preferences | 🟡 23 text color schemes, formatting marks and saved view options. The PC palette limits the available colors. |
+| Word for DOS DOC and plain text | ✅ Open, edit, save and save as. The file window lists folders, files, sizes and dates. F2 cycles through document, Word, text and all-file filters. |
+| Editing and search | ✅ Selection, cut, copy, paste, undo, redo, forward and backward search, replace and replace all. Search options have a separate window. |
+| Formatting | ✅ Character and paragraph settings, tabs, margins, headers, footers, frames, border colors and shading. |
+| Style sheets | 🟡 Attach, detach, apply, record, redefine and delete unused styles. Changes go into a new STY file. The full DOS style editor is still missing. |
+| Draft and editable Layout | ✅ Ctrl-L switches views. Draft shows margins, spacing, rules and section labels. Layout shows page boundaries, columns and positioned frames. Both use fixed cells. |
+| Menus and windows | 🟡 All seven headings, command hints, separators, checkmarks, dimmed commands, shadows, framed dialogs and buttons. Some commands use shorter forms or a sequence of prompts. |
+| Ribbon and status | ✅ Font and size lists, alignment and emphasis controls, scroll bars, view, style, page, line and column. The ribbon identifies DOC or Text. The status bar adds TTY, CGA or EGA. |
+| Preferences | ✅ Show or hide the ribbon, status bar, scroll bars, line and column numbers, marks and hidden text. Save the startup view and choose from 23 text schemes within the PC palette. |
+| Navigation and document tools | ✅ Go To, bookmarks, annotations, breaks, index and table of contents. Word Count reports pages, paragraphs, words, letters with and without spaces, selection totals and note words. |
+| Footnotes | ✅ Page-bottom or end-of-section placement in Layout, preview and PDF. Choose the placement in Format → Section. |
+| Help | ✅ F1 shows keys. Help → Manual reads the installed `ep.1` a page at a time. Use **/** to search and **F3** for the next match. |
+| Pictures | 🟡 Linked PCX and SCR images in graphics Layout. Text mode uses placeholders. |
+| Preview and export | ✅ Preview, graphics zoom, PDF progress and paginated plain text. All nine sample PDFs matched the later upstream engine byte for byte with matching inputs, filenames, linked pictures and style sheets. |
+| Local printing | 🟡 File → Print sends confirmed plain text to a configured port. Tested with a file-backed serial port in QEMU. Real serial and parallel printers need testing. Printer-specific formatting is unavailable. |
+| Text and CGA | ✅ Text by default. Native 640×200 monochrome CGA with `-g` on local `tty1`. |
+| EGA | 🟡 Native 640×350 color graphics with `-ega` on `tty1`. Tested with VGA compatibility in QEMU. Original EGA hardware still needs testing. |
 | Serial mouse | 🟡 Microsoft-compatible protocol implemented. Real mouse tests welcome. |
-| MINIX and FAT saves | ✅ MINIX and FAT12/16/32 tested in QEMU. FAT12 also tested on a RAM disk on an expanded Amstrad PPC512. See [saving and recovery](#saving-and-recovery). |
-| Direct printer output | ❌ Export to a file for printing elsewhere. |
+| MINIX and FAT saves | ✅ MINIX and FAT12/16/32 tested in QEMU. An earlier build also saved to a FAT12 RAM disk on an expanded Amstrad PPC512. See [saving and recovery](#saving-and-recovery). |
+| Other file formats and spelling | ❌ No Word for Windows DOC, DOCX or spell checker. The DOS 0.6.4 Spelling item is disabled upstream. |
 
-[Upstream 0.6.5 and 0.7.0](https://github.com/ZeroBaud/electric-platen/blob/7420a15/CHANGELOG.md) added page-bottom footnotes and a searchable in-app manual. Those changes are still missing from ELKS. Use **F1** for keys and `man ep` for the manual.
+![The File menu and its command hint in ELKS text mode under QEMU](elks/file.png)
 
 ![Previous build showing the newsletter in CGA Layout on the Amstrad PPC512](elks/layout.png)
 
@@ -58,9 +65,9 @@ The comparison uses 0.6.4, the last upstream DOS release for pre-386 PCs. ✅ me
 
 - **CGA** — Improve small lettering and redraw speed on slow PCs. Check LCD contrast and snow on original CGA adapters.
 - **EGA** — Check palette, mouse pointer and text-mode restoration on original cards, including 64 KiB EGA.
-- **Interface** — Add command-specific menu hints and more view options. Measure Draft recount time on long documents on an 8088.
+- **Interface** — Combine search and replace controls, expand style editing and compare long-document redraw and recount times on an 8088.
 - **Hardware and files** — Test stock 512 KiB machines, serial mice, real FAT floppies and recovery after interrupted saves.
-- **Printing** — Investigate direct output to period printers while keeping PDF and plain-text export available.
+- **Printing** — Verify serial and parallel output on period printers and investigate device-specific formatting.
 
 Please share hardware results, questions and feature requests in [Discussions](https://github.com/l00nix/electric-platen/discussions). Report reproducible bugs in [Issues](https://github.com/l00nix/electric-platen/issues). Include your machine, RAM, ELKS and `ep` versions, video adapter, filesystem and the steps you tried.
 
@@ -72,12 +79,16 @@ Choose **View → Ruler** to swap the document title for tab stops. **F6** also 
 
 - `ep` starts an untitled document. `ep letter.doc` opens a Word for DOS document and `ep notes.txt` edits plain text. Word for Windows and DOCX are unsupported.
 - Text mode uses 20 lines. The PC console indicates formatting with color. Serial and Telnet terminals can show bold, italic, underline and strikeout together if they support ANSI styles. `ep -g letter.doc` uses 16 lines of 640×200 monochrome CGA on local `tty1`. `ep -ega letter.doc` uses 20 lines of 640×350 color EGA on the same console. Start in 80-column color text mode. The built-in font shows bold, italic and underline together. **Ctrl-Q** restores the console.
-- **F1** shows keys. **Esc** or **F10** opens menus. **Ctrl-K** starts a selection. Move to extend it. **Ctrl-B**, **Ctrl-T** and **Ctrl-U** toggle bold, italic and underline. **Ctrl-E** opens the character grid. **Ctrl-S** saves. **Ctrl-W** saves under another name.
-- **F2** switches between Draft and editable Layout. Both use fixed cells. **F4** opens Font, **F5** jumps to a page, section or note and **F6** edits a tab stop on the ruler. The menus include search and replace, paragraph formatting, columns, headers, tabs, borders, positioned text, style sheets, linked pictures, notes, bookmarks, an index and a table of contents.
+- **F1** shows keys. **Esc** or **F10** opens menus. **F8** starts a selection. Move to extend it. **Ctrl-B**, **Ctrl-T** and **Ctrl-U** toggle bold, italic and underline. **Ctrl-E** opens the character grid. **Ctrl-S** saves. **Ctrl-W** saves under another name.
+- **Ctrl-L** switches between Draft and editable Layout. **F2** opens Font, **F4** opens Size, **Ctrl-G** or **F5** jumps to a page, paragraph, section or note and **F6** edits a tab stop on the ruler. The menus include search and replace, paragraph formatting, columns, headers, tabs, borders, positioned text, style sheets, linked pictures, notes, bookmarks, an index and a table of contents.
 - **Ctrl-P** previews the current edits. Use **PgUp/PgDn** to change pages and **Esc** to return. In graphics mode, **W** toggles between full page and page width. **+** and **-** zoom further. A **+** after the page count means more pages may follow. Text preview uses fixed-width printer spacing. Graphics preview and PDF use the supplied PDF font measurements. Export PDF for the final layout.
-- `ep -p letter.doc letter.pdf` exports a saved document. A `.prn` output produces paginated plain text. `ep -i book.doc index.doc` or `ep -t book.doc contents.doc` makes a copy with the requested list. These commands require unused output filenames. No command sends a job to a physical printer.
+- `ep -p letter.doc letter.pdf` exports a saved document. A `.prn` output produces paginated plain text. `ep -i book.doc index.doc` or `ep -t book.doc contents.doc` makes a copy with the requested list. These commands require unused output filenames. These command-line options only write files or preview on screen.
 
-See [the ELKS manual](elks/ep.1) for details. The ELKS menus, key assignments and mouse controls differ from the desktop version. Press **Tab** in filename and bookmark prompts for a list. In Annotation, **Tab** chooses no stamp, date, time or both. The initials and stamp choice are remembered for the session. The Insert menu can place an index or contents list at the cursor or at the end. Choose page numbers and indentation there. Rebuilding a list updates it in place.
+**Other keys.** Ctrl-K toggles strikeout, Ctrl-D toggles double underline, Delete removes the next character and F9 inserts a page break. The DOS Replace key, Ctrl-H, can arrive as the same byte as Backspace on ELKS terminals. Use Ctrl-R for Replace. F8 also works on keyboards that do not send Shift with cursor keys.
+
+**Printing.** File → Printer Setup selects TTY or PDF line widths for editing. For direct plain text, configure a free printer port first and set `EP_PRINTER` to `/dev/lp` or `/dev/ttyS0` through `/dev/ttyS3`. File → Print asks for confirmation. Keep the console and mouse ports separate. Check the printer before retrying an interrupted job.
+
+See [the ELKS manual](elks/ep.1) for details. **Tab** moves between the filename, files and folders in the file window or opens the bookmark list. In Annotation, **Tab** chooses no stamp, date, time or both. The initials and stamp choice are remembered for the session. The Insert menu can place an index or contents list at the cursor or at the end. Choose page numbers and indentation there. Rebuilding a list updates it in place.
 
 **F7** toggles the display of spaces, tabs, paragraph marks and hidden text together. **View → Preferences** lets you change these individually, choose printed line breaks, start in Layout or choose from the 23 built-in text color schemes. Some schemes look alike with the fixed PC palette. CGA stays monochrome and EGA uses a fixed palette. Choices last for the session unless you select **Save choices now**, which writes a small `$HOME/epview.cfg`. Remove that file to reset saved choices.
 
@@ -95,9 +106,9 @@ Keep independent backups. Each successful replacement keeps the previous documen
 
 ## Memory and build
 
-The target is an expanded Amstrad PPC512. The editor uses one native 8086 executable, the ELKS C library and the ELKS segmented executable loader (`CONFIG_EXEC_OS2=y`). Open Watcom writes a 16-bit NE file. No DOS, OS/2 runtime, Nano-X or external font files are required.
+The editor uses one native 8086 executable, the ELKS C library and the ELKS segmented executable loader (`CONFIG_EXEC_OS2=y`). Open Watcom writes a 16-bit NE file. No DOS, OS/2 runtime, Nano-X or external font files are required.
 
-The tested build occupies 268,418 bytes before arguments and environment. Allow about 263 KiB of free program memory, in five blocks of approximately 64, 64, 58, 23 and 55 KiB. Leave space for arguments and environment variables. Fragmentation matters. If the shell reports insufficient memory while network services are active, try `env ep letter.doc` or `env ep -g letter.doc`. ELKS can release the shell's temporary data segment before loading the editor this way.
+The tested executable is 264,864 bytes on disk. It needs 285,320 bytes before arguments and environment, up 16,902 bytes from build `537d672`. Allow about 279 KiB of free program memory in five blocks of approximately 64, 64, 53, 41 and 59 KiB. Leave space for arguments and environment variables. Fragmentation matters. If the shell reports insufficient memory while network services are active, try `env ep letter.doc` or `env ep -g letter.doc`. ELKS can release the shell's temporary data segment before loading the editor this way.
 
 With only 512 KiB, save any shell work first. In QEMU with a BIOS limit of 512 KiB, no upper memory, one console login and network services off, these commands worked even when the commands above ran out of memory.
 
@@ -119,13 +130,15 @@ make -C "$TOPDIR/libc" -f watcom.mk MODEL=m
 make -f elks/Makefile
 ```
 
-On ELKS the preview routines share one real-mode segment with the far tables. Before linking, `elks/calls.py` sets the alignment and combine flags on the named preview segment in its Watcom object file. This keeps the third code block under 60 KiB so it fits beside the running network stack on the QEMU test image. The build checks that the loader can use all five segments.
+On ELKS the dialogs, file commands and preview share a real-mode segment with the far tables. Before linking, `elks/calls.py` sets the alignment and combine flags on the named Watcom segments. This keeps the third code block below 53 KiB so the editor fits alongside the network stack on the QEMU test image. The build checks that the loader can use all five segments.
 
 The build compares two Open Watcom link modes. It retains short calls that reach their target without wrapping the 16-bit instruction pointer. This cuts loader work and avoids an incorrect jump observed in QEMU 11.1.
 
 The executable is `build/elks/ep`. From a clean Git checkout, `make -f elks/Makefile ept` stages an isolated test catalogue in `build/ept/nightly`. Its only installed files are `/bin/ep` and one uncompressed `/lib/man1/ep.1`. The index uses the current Git revision and requires `md5sum`.
 
 ## Verification
+
+In a separate QEMU console test with 512 KiB visible to ELKS, text, CGA and EGA opened documents, switched to Layout, saved changes and returned to login. FAT12, FAT16 and FAT32 retained byte-identical originals in their backups. FAT16 and FAT32 also exported the 116-page SHOPBOOK sample with its linked resources. These tests check memory fit and file contents. They do not measure 8088 speed.
 
 `python3 tests/elks.py --help` describes the QEMU serial test. It uses a disposable copy of a bootable MINIX hard disk, the ELKS `mfs` utility and, for FAT tests, host mtools. Supply the image geometry if the BIOS needs it.
 
@@ -136,6 +149,6 @@ python3 tests/elks.py disk.img --fat 16 --edits 48
 python3 tests/elks.py disk.img --fat 32 --edits 48
 ```
 
-The test checks graphics refusal on serial lines, font and size lists, Draft pagination, edits and backups, bookmarks, annotations, preview, export, preferences and filename handling. Add `--tight` to a FAT run to test a save one sector short, then retry with that sector available. This also needs `cat` and `rm` on the boot image. Separately check the local console with `ep -g` and, on compatible hardware, `ep -ega`. Try a mixed-format selection, switch to Layout, zoom in print preview and return to editing. Verify that Ctrl-Q restores text mode.
+The test checks graphics refusal on serial lines, menu hints, manual search, file filtering, style recording, word counts, font and size lists, Draft pagination, edits and backups, bookmarks, annotations, preview, export, preferences and filename handling. Add `--tight` to a FAT run to test a save one sector short, then retry with that sector available. This also needs `cat` and `rm` on the boot image. Separately check the local console with `ep -g` and, on compatible hardware, `ep -ega`. Try a mixed-format selection, switch to Layout, zoom in print preview and return to editing. Verify that Ctrl-Q restores text mode.
 
 Original author ZeroBaud. See [NOTICE](NOTICE) and [COPYING](COPYING).

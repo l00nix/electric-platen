@@ -14,84 +14,114 @@ ep - Electric Platen word processor for ELKS
 .B ep
 -i|-t file.doc new.doc
 .SH DESCRIPTION
-Edit Word for DOS .doc or plain .txt files. Word for Windows
-and DOCX are unsupported.
-Allow 263 KiB in suitable blocks. If short try env ep file.doc.
-On 512 KiB without networking try exec env ep file.doc.
-This replaces the shell. Quitting returns to login.
+Edit Word for DOS .doc or plain .txt files.
+Word for Windows and DOCX are unsupported.
+Allow 279 KiB in suitable blocks plus arguments.
+If short try env ep file.doc. On 512 KiB without
+networking try exec env ep file.doc. This replaces
+the shell. Quitting returns to login.
 .SH DISPLAY
-Text (default) has 20 lines. PCs use color, terminals ANSI styles.
-On tty1 in 80-column color mode, -g uses CGA (640x200, 16 lines)
-and -ega uses EGA (640x350, 20 lines). Both draw bold, italic and
-underline. Quit to restore text mode.
+Text defaults to 20 lines. PCs use color and
+terminals use ANSI styles. On tty1 in 80-column
+color mode, -g uses CGA (640x200, 16 lines) and
+-ega uses EGA (640x350, 20 lines). Both draw bold,
+italic and underline. Quit to restore text mode.
 .PP
-F2 swaps Draft and Layout. Both use fixed cells. Draft counts page
-and line while idle (? pending). Layout shows + for a partial total.
+Ctrl-L swaps Draft and Layout. Both use fixed cells.
+Draft counts pages and lines while idle (? pending).
+Layout shows + for a partial page total.
 View, Ruler replaces the filename with tab stops.
-F7 toggles marks and hidden text. Search and single-letter deletion
-skip hidden text when off. Deleting a selection includes it.
-View, Preferences sets marks, breaks, colors and startup view.
-Save choices now writes $HOME/epview.cfg.
+F7 toggles marks and hidden text. Search and
+single-letter deletion skip hidden text when off.
+Deleting a selection includes hidden text.
+View, Preferences sets bars, line numbers, marks,
+breaks, colors and startup view. Save choices now
+writes $HOME/epview.cfg.
 .PP
-Ctrl-P previews. PgUp/PgDn turn pages, Home/End jump to first/last.
-Arrows pan. In graphics, W toggles width and + or - zooms.
-Esc returns to editing.
+Ctrl-P previews. PgUp/PgDn turn pages. Home/End
+jump to first/last. Arrows pan. In graphics, W
+toggles width and + or - zooms. Esc returns.
 .SH KEYS
-F1 shows help. Esc or F10 opens menus.
-Tab moves ahead, Shift-Tab back. Esc cancels. Ctrl-N starts fresh,
-Ctrl-O opens, Ctrl-S saves, Ctrl-W saves as and Ctrl-Q quits.
-Tab lists files or bookmarks in their name fields.
+F1 shows keys. Esc or F10 opens menus. Under Help,
+choose Manual. Use / to search and F3 to repeat.
+Tab moves ahead, Shift-Tab back. Esc cancels.
+Ctrl-N starts fresh, Ctrl-O opens, Ctrl-S saves,
+Ctrl-W saves as and Ctrl-Q quits. Tab lists
+bookmarks or moves between the name, files and
+folders. F2 changes the file filter.
 .PP
-Ins toggles overtype. Ctrl-K marks a selection. Move to extend
-it or press Esc to clear. Ctrl-A selects all. Ctrl-X cuts,
-Ctrl-C copies, Ctrl-V pastes and Ctrl-D deletes forward.
-Ctrl-Z undoes, Ctrl-Y redoes. Shift extends the selection on
-terminals that send it.
+Ins toggles overtype. F8 starts a selection.
+Move to extend it or press Esc to clear it.
+Ctrl-A selects all, Ctrl-X cuts, Ctrl-C copies,
+Ctrl-V pastes and Del deletes forward.
+Ctrl-Z undoes, Ctrl-Y redoes. Shift extends a
+selection on terminals that send it.
 .PP
-Ctrl-E opens the character grid. Use arrows or type
-128 to 255 and press Enter. DOC uses code page 437 or 850.
-PC text uses 437. Graphics draw both.
-Remote terminals use UTF-8.
+Ctrl-E opens the character grid. Use arrows or
+type 128 to 255 and press Enter. DOC uses code
+page 437 or 850. PC text uses 437. Graphics draw
+both. Remote terminals use UTF-8.
 .PP
-Ctrl-F finds, F3 repeats and Ctrl-R replaces. Edit has Replace All.
-Utilities has Word Count. Ctrl-G goes to a paragraph.
-F5 takes a page, S2 for section 2, F1 for footnote 1 or A3 for
+Ctrl-F finds, F3 repeats and Ctrl-R replaces.
+Edit has Replace All. Utilities has Word Count.
+Ctrl-G or F5 takes a page number, P2 for paragraph
+2, S2 for section 2, F1 for footnote 1 or A3 for
 annotation 3.
 .SH FORMATTING
-In DOC, Ctrl-B, Ctrl-T and Ctrl-U toggle bold, italic and underline.
-F4 sets font properties. Format sets paragraph, tab,
-border, header, margin, frame, column and style properties.
-F6 edits one ruler stop. Tab picks a stop. Arrows move it.
-L C R D choose left, center, right or decimal. Enter sets,
-Del clears. Drag stops to move or drag off to remove.
-Keep .sty sheets and linked .pcx or .scr pictures beside the DOC.
-Define style writes a new sheet. Save the document to keep its link.
+In DOC, Ctrl-B, Ctrl-T and Ctrl-U toggle bold,
+italic and underline. Ctrl-K toggles strikeout
+and Ctrl-D double underline. F2 picks a font
+and F4 a size. Format sets character, paragraph,
+tab, border, header, margin, frame, column and
+style properties.
 .PP
-Ctrl-L inserts a page break. Insert also adds sections, notes,
-bookmarks, files and pictures. Tab cycles annotation date and time.
-Mark entries or headings then build an index or contents list.
-Choose indent, page numbers and placement. Esc cancels.
+F6 edits one ruler stop. Tab picks a stop.
+Arrows move it. L C R D choose left, center,
+right or decimal. Enter sets, Del clears.
+Drag stops to move or drag off to remove.
+Keep .sty sheets and linked .pcx or .scr pictures
+beside the DOC. Style changes write a new sheet.
+Save the document to keep its link.
+.PP
+F9 inserts a page break. Insert also adds sections,
+notes, bookmarks, files and pictures. Tab cycles
+annotation date and time. Mark entries or headings
+then build an index or contents list. Choose
+indent, page numbers and placement. Esc cancels.
 .SH OUTPUT
-File exports current edits. Esc cancels between pages.
--p previews a saved file or writes PDF or plain .prn output.
-Use -i to build an index or -t for contents in a new DOC copy.
-Use new filenames. No physical printing.
+File exports current edits. Esc cancels between
+pages. Printer Setup selects editing widths.
+-p previews a saved file or writes PDF or plain
+.prn output. Use -i to build an index or -t for
+contents in a new DOC copy. Use new filenames.
+.PP
+File, Print sends plain text only after confirmation.
+Set EP_PRINTER to /dev/lp or a free serial printer
+port /dev/ttyS0 through /dev/ttyS3. Configure the
+port first. Do not share with a console or mouse.
+Check the printer before retrying a partial job.
 .SH FILES
-Use lowercase 8.3 names on FAT. On MINIX allow 10 characters
-before the last dot and 14 in all. Keep room for scratch files,
-two new copies on FAT, a backup and free directory entries. Scratch
-uses TEMP, TMPDIR or the working directory. Each save replaces the
-.bak on FAT or .BAK on MINIX. Editing a backup uses .bk1 or .BK1.
-Files with a common stem share a backup name. Keep separate copies.
-FAT replacement is not atomic. After an interruption check the
-backup and epsavNNN.tmp files before saving.
+Use lowercase 8.3 names on FAT. On MINIX allow
+10 characters before the last dot and 14 in all.
+Keep room for scratch files, two new copies on
+FAT, a backup and free directory entries. Scratch
+uses TEMP, TMPDIR or the working directory.
+Each replacement keeps a .bak on FAT or .BAK on
+MINIX. Editing a backup uses .bk1 or .BK1.
+Files with a common stem share a backup name.
+Keep separate copies. FAT replacement is not
+atomic. After interruption check the backup and
+epsavNNN.tmp files before saving.
 .SH MOUSE
-For a Microsoft serial mouse export MOUSE_PORT=/dev/ttyS1,
-using a free port. If set, MOUSE_TYPE must be ms. Click the ribbon or scroll bars.
-Drag to select or double-click a word.
+For a Microsoft serial mouse export
+MOUSE_PORT=/dev/ttyS1 using a free port.
+If set, MOUSE_TYPE must be ms. Click the ribbon
+or scroll bars. Drag to select or double-click
+a word.
 .SH LIMITS
 Use ASCII filenames. Check page layout in PDF.
 .SH AUTHOR
-ZeroBaud. GPLv3 or later with attribution. No warranty.
+ZeroBaud. GPLv3 or later with attribution.
+No warranty.
 .SH SOURCE
 https://github.com/l00nix/electric-platen/tree/elks

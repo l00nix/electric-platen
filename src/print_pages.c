@@ -404,10 +404,16 @@ static void hand_over_shade(PrintPages *pages) {
 
 /* Hands over the letters and lines of a row. */
 static void hand_over_letters(PrintPages *pages) {
+#ifndef __ELKS__
     enum { NOTES_RULE_CELLS = 20 }; /* Two inches, our own choice. */
+#endif
     int number;
     if (pages->piece->kind == ROW_NOTES_RULE) {
+#ifdef __ELKS__
+        add_rule(pages, twips_of(pages, 0), twips_of(pages, 0) + (int32_t)pages->piece->width * pages->unit, 0x2500, &usual_look);
+#else
         add_rule(pages, twips_of(pages, 0), twips_of(pages, 0) + NOTES_RULE_CELLS * PRINT_CELL, 0x2500, &usual_look);
+#endif
         return;
     }
     if (add_frame(pages)) return;
