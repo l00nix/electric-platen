@@ -1,6 +1,6 @@
-/* Share the real-mode far segment with the other dialogs and preview. */
+/* Share the read-only far segment with the other dialogs and preview. */
 #pragma code_seg("EP_FORMS", "FAR_DATA")
-/* Keyboard and mouse forms shared by text and both graphics modes. Values are
+/* Keyboard and mouse forms shared by text and graphics modes. Values are
    applied through the upstream editor in one undo step per dialog. */
 #include "commands.h"
 #include "insert.h"

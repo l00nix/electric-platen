@@ -178,7 +178,11 @@ class Guest:
 
 def interface(guest):
     """Reject graphics on serial lines and exercise Draft and both lists."""
-    for mode in ("-g", "-ega"):
+    # Inherited graphics must leave serial editing and batch output usable.
+    guest.shell("export MODE=HWVGA")
+    guest.shell("ep -text letter.doc", TITLE)
+    guest.send(b"\x11")
+    for mode in ("-g", "-cga", "-ega", "-vga", "-hwvga"):
         assert b"tty1" in guest.shell("ep " + mode + " letter.doc")
     guest.shell("ep folio.doc", TITLE)
     guest.send(b"\x1bb", b"Helvetica")

@@ -18,14 +18,13 @@ typedef struct {
     uint8_t kind, is_used;
 #endif
 } Answer;
-enum { ANSWERS = 128 };
 #ifdef __ELKS__
-/* Keep the lookup cache outside the 64 KiB shared by the heap and stack. */
-typedef Answer __far CachedAnswer;
+/* Bound the cache so the writable segment fits beside the network stack. */
+enum { ANSWERS = 64 };
 #else
-typedef Answer CachedAnswer;
+enum { ANSWERS = 128 };
 #endif
-static CachedAnswer answers[ANSWERS];
+static Answer answers[ANSWERS];
 static unsigned closings; /* How often they were forgotten. */
 
 unsigned styles_closings(void) { return closings; }
@@ -142,7 +141,7 @@ static unsigned find_shown(int kind, const StyleSheet *sheet, unsigned format) {
 /* Looks an answer up, or works it out and remembers it. */
 static unsigned shown_format(int kind, unsigned sheet, unsigned format) {
     const StyleSheet *styles = styles_sheet(sheet);
-    CachedAnswer *answer = &answers[(format * 4 + (unsigned)kind + sheet * 7) % ANSWERS];
+    Answer *answer = &answers[(format * 4 + (unsigned)kind + sheet * 7) % ANSWERS];
     if (!styles) return kind == LETTERS_OF_PARAGRAPH ? 0 : format;
     /* With a fixed sheet and format, each of the four kinds has a
        different slot. Sheet 0 is unused. ELKS can omit two bytes. */

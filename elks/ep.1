@@ -1,12 +1,12 @@
-.TH EP 1
+.TH EP 1 "December 31, 2026"
 .SH NAME
 ep - Electric Platen word processor for ELKS
 .SH SYNOPSIS
 .B ep
-[-g|-ega] [file]
+[-text|-cga|-ega|-vga|-hwvga] [file]
 .PP
 .B ep
-[-g|-ega] -p file
+[-text|-cga|-ega|-vga|-hwvga] -p file
 .PP
 .B ep
 -p file new.pdf|new.prn
@@ -16,7 +16,7 @@ ep - Electric Platen word processor for ELKS
 .SH DESCRIPTION
 Edit Word for DOS .doc or plain .txt files.
 Word for Windows and DOCX are unsupported.
-Allow 277 KiB plus arguments and environment.
+Allow 280 KiB plus arguments and environment.
 The editor needs five separate memory blocks.
 If short, try env ep file.doc. On a networked
 HP 200LX also try env env ep file.doc.
@@ -24,16 +24,26 @@ On 512 KiB without networking, exec env ep file.doc
 replaces the shell. Use only with a login prompt.
 Never replace a shell running as process 1.
 .SH DISPLAY
-Text mode is the default with 20 editing lines.
-On tty1 the first screen can use direct writes
-to 80-column color text memory. Other terminals
-use ANSI styles. Use a real-mode kernel for local
-display. Even the text mode check uses BIOS INT 10h. The HP 200LX console
-uses monochrome unless you saved other settings.
-On tty1 in 80-column color text mode,
--g uses CGA (640x200, 16 lines) and
--ega uses EGA (640x350, 20 lines). Both draw bold,
-italic and underline. Quit to restore text mode.
+Text is the default. Use -text to force it.
+The HP 200LX selects monochrome in real mode
+unless you saved other settings.
+.PP
+Graphics needs local tty1 in 80-column color text.
+Use -cga (or -g) for 640x200 monochrome,
+-ega for 640x350 or -vga for 640x480 color.
+These three use the real-mode BIOS.
+Use -hwvga for direct VGA on either kernel,
+starting in standard 80x25 VGA color text.
+CGA has 16 editing lines, other modes 20.
+Graphics draws bold, italic and underline.
+Ctrl-Q restores text.
+.PP
+An explicit switch overrides MODE and reports
+an error if the mode is unavailable.
+Without a switch, MODE may be CGA, EGA, VGA
+or HWVGA. Unavailable modes fall back to text.
+Serial and Telnet sessions stay in text mode.
+File output and conversion ignore MODE.
 .PP
 Ctrl-L swaps Draft and Layout. Both use fixed cells.
 Draft counts pages and lines while idle (? pending).
@@ -134,8 +144,8 @@ File exports current edits. Esc cancels between
 pages. Printer Setup chooses built-in PDF or TTY
 fonts. PDF supports printed line breaks. TTY
 uses fixed widths. Unknown codes are preserved.
--p previews a saved file or writes PDF or plain
-.prn output. Use -i to build an index or -t for
+-p previews a saved file or writes PDF
+or plain .prn output. Use -i to build an index or -t for
 contents in a new DOC copy. Use new filenames.
 .PP
 File, Print sends plain text only after confirmation.

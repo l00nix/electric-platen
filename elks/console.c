@@ -1,6 +1,7 @@
 /* Electric Platen for an 80 by 25 ELKS console. One document per process.
  * Positions are original document byte offsets, including both bytes of CR LF. */
 #include "screen_cga.h"
+#include "display.h"
 #include "commands.h"
 #include "store.h"
 #include "insert.h"
@@ -139,10 +140,10 @@ static void label(int x, const char *s, int color) {
     }
 }
 
-/* The screen cache is in a separate 8086 data segment. */
+/* Restore the cached row before repainting a partial line. */
 static void saved_row(int y) {
     int x;
-    fmemcpy(row,screen[y],WIDTH);
+    memcpy(row,screen[y],WIDTH);
     for (x=0; x<WIDTH; ++x) ink[x] = colors[y][x];
 }
 
@@ -157,7 +158,7 @@ static void paint(int y) {
     if (x == end) return;
     while (screen[y][end-1] == row[end-1] && colors[y][end-1] == ink[end-1]) --end;
     if (graphics) {
-        /* The 80th column is outside the ANSI cache but inside the CGA page. */
+        /* The 80th column is outside the ANSI cache but inside the graphics page. */
         cga_draw(WIDTH,y,' ',y == 0 || y == last_row+1 ? BAR : NORMAL);
         for (; x < end; ++x) {
             if (screen[y][x] == row[x] && colors[y][x] == ink[x]) continue;
@@ -189,14 +190,15 @@ static void paint(int y) {
     }
 }
 
+#pragma code_seg("EP_WINDOWS", "FAR_DATA")
 /* Repaint cached text without paginating the document or opening
-   another window. CGA and EGA use their own fixed palettes. */
+   another window. Graphics modes use their own fixed palettes. */
 void recolor(void) {
     int y;
     if (graphics) return;
     for (y=0; y<=hint_row; ++y) {
         saved_row(y);
-        fmemset(screen[y],0,WIDTH);
+        memset(screen[y],0,WIDTH);
         paint(y);
     }
     flush();
@@ -216,6 +218,8 @@ void pointer(int on) {
         flush();
     }
 }
+
+#pragma code_seg()
 
 /* Mark the terminal for restoration outside the signal handler. */
 static void stop(int sig) { (void)sig; stopped = 1; }
@@ -790,7 +794,8 @@ static void status(void) {
     text[13] = 0;
     label(57,"              v",BUTTON);
     label(58,text,BUTTON);
-    label(75,ega ? "EGA" : graphics ? "CGA" : "TTY",BAR);
+    label(75,graphics == HWVGA ? "H/W" : graphics == VGA ? "VGA" :
+             graphics == EGA ? "EGA" : graphics ? "CGA" : "TTY",BAR);
     if (view_settings.status_bar) paint(last_row+1);
     blank(TITLE);
     wide = paged ? page->section.whole+2*SHEET_EDGE : draft_width;
@@ -988,7 +993,7 @@ void display(void) {
     if (old_shift != shift || old_pan != pan || selected || mark != NONE) invalidate = 1;
     refresh = invalidate || changed || (paged && (old_page != page->index || old_first != first_row));
     if (painted && refresh) {
-        fmemset(screen,0,sizeof screen);
+        memset(screen,0,sizeof screen);
         painted = 0;
         invalidate = 1;
     }
@@ -1103,6 +1108,10 @@ void display(void) {
     flush();
 }
 
+/* Leave room in the third code block for a fragmented ELKS console.
+   Keep dialogs, file commands and navigation beside the forms and preview. */
+#pragma code_seg("EP_WINDOWS", "FAR_DATA")
+
 /* Skip whitespace and punctuation together. CR LF therefore remains
    indivisible even when it is surrounded by tabs and spaces. */
 static int word_byte(uint32_t place) {
@@ -1181,10 +1190,6 @@ int ask(const char *question) {
     flush();
     return key();
 }
-
-/* Leave room in the third code block for a fragmented ELKS console.
-   Keep dialogs, file commands and navigation beside the forms and preview. */
-#pragma code_seg("EP_WINDOWS", "FAR_DATA")
 
 /* Window edges use CP437 glyphs also present in code page 850. */
 static void shadow(int y, int left, int width) {
@@ -1780,7 +1785,7 @@ static void paper_command(int k) {
     message = paper(k,graphics,path,name);
     if (!message && k != CTRL('P')) message = k == PRINT_DEVICE ? "Sent to printer port." : k == PRINT_FILE ? "Print file saved." : "PDF saved.";
     if (!graphics) send_text("\033[0m\033[2J\033[H");
-    fmemset(screen,0,sizeof screen);
+    memset(screen,0,sizeof screen);
     invalidate = 1;
 }
 
@@ -2073,8 +2078,6 @@ static int pick_letter(void) {
     }
 }
 
-#pragma code_seg()
-
 /* Route keyboard commands to the original editing engine. */
 static void run(void) {
     int marking = 0;
@@ -2086,10 +2089,10 @@ static void run(void) {
     lines_hidden_progress = progress;
     lines_begin(&layout, &doc);
     lines_remember(&layout);
-    if (graphics && !ega) {
+    if (graphics == CGA) {
         /* BIOS mode 6 has just cleared every scanline. */
-        fmemset(screen,' ',sizeof screen);
-        fmemset(colors,NORMAL,sizeof colors);
+        memset(screen,' ',sizeof screen);
+        memset(colors,NORMAL,sizeof colors);
     }
     while (!stopped) {
         uint32_t a, b;
@@ -2178,7 +2181,7 @@ static void run(void) {
                 view_settings.spaces = view_settings.tabs =
                     view_settings.paragraph_marks = view_settings.hidden_text = !all;
             } else options(k);
-            if (k == VIEW_OPTIONS) fmemset(screen,0,sizeof screen);
+            if (k == VIEW_OPTIONS) memset(screen,0,sizeof screen);
             if (typewriter == view_settings.printed_breaks || layout.hides_hidden == view_settings.hidden_text) {
                 typewriter = !view_settings.printed_breaks;
                 forget_page();
@@ -2286,10 +2289,9 @@ int main(int argc, char **argv) {
     const char *name, *destination = NULL;
     const char *problem = NULL, *notice = NULL;
     int job = 0, ok = 0;
-    if (argc >= 2 && (!strcmp(argv[1],"-g") || !strcmp(argv[1],"-ega"))) {
-        graphics = 1;
-        ega = argv[1][1] == 'e';
-        if (!ega) last_row = CGA_LAST;
+    int request = argc > 1 ? display_option(argv[1]) : -1;
+    if (argc > 1 && !strcmp(argv[1],"-g")) request = CGA;
+    if (request >= 0) {
         ++argv;
         --argc;
     }
@@ -2305,8 +2307,8 @@ int main(int argc, char **argv) {
     name = argc > 1 ? argv[1] : "";
     if (argc > (job ? 3 : 2) || *name == '-' || strlen(name) >= PATH_CAP ||
         (job && !*name) || (job && job != CTRL('P') && !destination) ||
-        (destination && (graphics || strlen(destination) >= PATH_CAP)))
-        problem = "Usage: ep [-g|-ega] [file]\r\n       ep [-g|-ega] -p file\r\n       ep -p file new.pdf|new.prn\r\n       ep -i|-t file.doc new.doc";
+        (destination && (request >= 0 || strlen(destination) >= PATH_CAP)))
+        problem = "Usage: ep [-text|-cga|-g|-ega|-vga|-hwvga] [[-p] file]\r\n       ep -p file new.pdf|new.prn\r\n       ep -i|-t file.doc new.doc";
     else if (!destination && (tcgetattr(0,&saved) || !isatty(1))) problem = "Requires an 80x25 console.";
     else if (!store_open(4) || !formats_open()) problem = "Not enough memory.";
     else if (!(ok = load_file(name,!job))) problem = message;
@@ -2332,8 +2334,14 @@ int main(int argc, char **argv) {
         raw.c_cc[VTIME] = 0;
         signal(SIGHUP,stop); signal(SIGTERM,stop); signal(SIGINT,stop);
         if (!tcsetattr(0,TCSANOW,&raw)) {
-            if (graphics && !cga_open()) problem = "Graphics need a matching adapter and free tty1 in 80-column color mode.";
-            else {
+            graphics = request < 0 ? display_default(getenv("MODE")) : request;
+            if (graphics && display_open(graphics)) {
+                graphics = TEXT;
+                if (request > 0) problem = "Graphics need a matching adapter and free tty1 in 80-column color mode.";
+            }
+            if (!problem) {
+                if (graphics == CGA) last_row = CGA_LAST;
+                else if (graphics) planar_pitch = graphics == EGA ? 14 : 19;
                 if (!graphics && job) send_text("\033[0m\033[2J");
                 if (job) problem = paper(job,graphics,path,NULL);
                 else {
@@ -2342,7 +2350,7 @@ int main(int argc, char **argv) {
                     run();
                     mouse_end();
                 }
-                if (graphics) cga_close();
+                if (graphics) display_close();
                 send_text("\033[0m\033[2J\033[H"); flush();
             }
             tcsetattr(0,TCSANOW,&saved);

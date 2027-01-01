@@ -1,5 +1,5 @@
 # Open Watcom medium model, native ELKS libc. Three code segments, a far
-# segment for caches, tables and preview, and the usual data, heap and stack.
+# read-only segment for tables and preview, and writable data, heap and stack.
 HOSTCC ?= cc
 WCC = owcc
 EP = build/elks
@@ -9,7 +9,7 @@ CORE = font_lists document memory store formats word_open text_open scan utf8 co
        edit word_save style_files lines pages paper_lines lists sheets print_pages \
        print_strokes picture_image pdf_file
 CONSOLE = console mouse browse tools settings screen_cga keys paths attached \
-          metrics proof output
+          metrics proof output display mode vga-hwinit
 OBJECTS = $(addprefix $(EP)/,$(addsuffix .obj,$(CORE) $(CONSOLE))) $(EP)/start.obj
 HEADERS = $(wildcard src/*.h elks/*.h) elks/Makefile
 # Limit inlining to small routines. Three near-64K code blocks would

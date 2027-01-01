@@ -1,49 +1,42 @@
-; ELKS reads each NE fixup separately. Let it supply the five segment
-; bases, then fill the segment words linked together by calls.py.
+; ELKS reads each NE fixup separately. Keep one far pointer per call
+; destination in writable DGROUP. Only the kernel relocates code.
 .8086
+_DATA segment word public 'DATA'
+DGROUP group _DATA
+call_table db 'EP_CALLS'
+           dw 956 dup (0ffffh)
+_DATA ends
 EP_START_TEXT segment word public 'CODE'
-assume cs:EP_START_TEXT
+assume cs:EP_START_TEXT, ds:DGROUP
 extrn _start:far
 public ep_start
 
-; Enter the normal ELKS runtime with its registers and stack intact.
+; Resolve the segment halves of the table and other data pointers.
 ep_start:
         jmp     short relocate
         db      'EP',5
-; Each row holds its segment base and one chain head per destination.
-rows    dw      5 * 6 dup (0ffffh)
+rows    dw      5 * 2 dup (0ffffh)
 lastrow label word
 relocate:
         push    ax
         push    bx
         push    cx
         push    si
-        push    di
-        push    es
         mov     si,offset rows
-source:
-        mov     es,cs:[si]
-        mov     di,offset rows
 target:
-        add     si,2
-        mov     bx,cs:[si]
-        mov     ax,cs:[di]
+        mov     ax,cs:[si]
+        mov     bx,cs:[si+2]
 chain:
         cmp     bx,0ffffh
         je      short done
-        mov     cx,es:[bx]
-        mov     es:[bx],ax
+        mov     cx,[bx]
+        mov     [bx],ax
         mov     bx,cx
         jmp     short chain
 done:
-        add     di,12
-        cmp     di,offset lastrow
-        jb      short target
-        add     si,2
+        add     si,4
         cmp     si,offset lastrow
-        jb      short source
-        pop     es
-        pop     di
+        jb      short target
         pop     si
         pop     cx
         pop     bx

@@ -1,4 +1,4 @@
-/* Share the real-mode far segment with the other dialogs and preview. */
+/* Share the read-only far segment with the other dialogs and preview. */
 #pragma code_seg("EP_FILES", "FAR_DATA")
 /* Scan directories a screen at a time. Never change the process's working
    directory: that would move relative document and scratch-file paths. */

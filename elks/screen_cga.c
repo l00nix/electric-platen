@@ -1,23 +1,12 @@
-/* 640x200 CGA and 640x350 planar EGA for the local ELKS console. */
+/* 640x200 CGA and planar EGA and VGA for the local ELKS console. */
 #include "screen_cga.h"
 #include <sys/ioctl.h>
 #include <linuxmt/ntty.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include "pcbios.h"
 
 typedef volatile unsigned char __far *Video;
-static unsigned previous_mode;
-
-/* Preserve the C environment across a video BIOS call. */
-static unsigned video(unsigned ax);
-#pragma aux video = "push bp" "push ds" "push es" "int 10h" "pop es" "pop ds" "pop bp" "and ax,7fh" \
-    parm [ax] value [ax] modify [bx cx dx si di];
-
-/* Restore the BIOS text mode before handing display memory back to ELKS. */
-void cga_close(void) {
-    video(previous_mode);
-    ioctl(0, DCREL_GRAPH, (void *)0);
-}
 
 /* ELKS console minors start at tty1. Pseudo-terminals start at 8 and
    serial ports at 64. Return the console number, or zero for remote I/O. */
@@ -32,9 +21,11 @@ int pc_console(void) {
    top left before using page zero, and lock out switches as we paint. */
 unsigned __far *text_acquire(void) {
     const Video page = (Video)0xb8000000UL;
-    unsigned mode = video(0x0f00);
+    unsigned info;
     char probe[] = "\033[0m\033[H ";
-    if ((mode != 2 && mode != 3) || *(unsigned __far *)0x0040004aUL != 80) return 0;
+    if (protected_mode()) return 0;
+    info = bios(0x0f00);
+    if (((info & 126) != 2) || (info >> 8) != 80) return 0;
     if (*page == ' ') probe[7] = 'F';
     if (write(1,probe,8) != 8 || ioctl(0,DCGET_GRAPH,(void *)0)) return 0;
     if (*page == probe[7]) return (unsigned __far *)page;
@@ -53,6 +44,7 @@ int hp200lx(void) {
     const unsigned char __far *rom = (const unsigned char __far *)0xf0000000UL;
     static const unsigned char reply[] = {0xbb,0x50,0x48,0xb9,2,1,0xba};
     unsigned i, j;
+    if (protected_mode()) return 0;
     for (i=0; i<13; ++i)
         if (rom[0xff36+i] != "ROM BIOS Ver "[i]) return 0;
     for (i=0xd000; i<=0xe000-10; ++i) {
@@ -63,13 +55,8 @@ int hp200lx(void) {
     return 0;
 }
 
-int ega;
+int planar_pitch;
 static int planes = -1;
-
-/* On a CGA BIOS the EGA information call leaves BL unchanged. */
-static unsigned memory_code(void);
-#pragma aux memory_code = "mov ax,1200h" "mov bx,0ff10h" "int 10h" "xor bh,bh" \
-    value [bx] modify [ax cx dx];
 
 /* Write a graphics controller index and its data in one bus operation. */
 static void controller(unsigned reg);
@@ -77,24 +64,10 @@ static void controller(unsigned reg);
 
 /* Restore ordinary monochrome writes for paper and cursor operations. */
 void paper_ink(void) {
-    if (ega && planes != -1) {
+    if (planar_pitch && planes != -1) {
         controller(1);
         planes = -1;
     }
-}
-
-/* Never change the local screen for a serial or remote terminal. */
-int cga_open(void) {
-    if (pc_console() != 1 || (ega && memory_code() > 3) || ioctl(0, DCGET_GRAPH, (void *)0) != 0) return 0;
-    previous_mode = video(0x0f00);
-    if (previous_mode != 2 && previous_mode != 3) {
-        ioctl(0, DCREL_GRAPH, (void *)0);
-        return 0;
-    }
-    video(ega ? 0x10 : 6);
-    if (video(0x0f00) == (ega ? 0x10 : 6)) return 1;
-    cga_close();
-    return 0;
 }
 
 /* Original five-dot ASCII forms, one number per scanline. */
@@ -398,7 +371,7 @@ const unsigned char __far *cga_shape(unsigned ch) {
 /* CGA alternates even and odd scanlines between two 8 KiB banks. */
 static Video cell(int x, int y) {
     int extra = y < FIRST ? 0 : y <= CGA_LAST ? y-FIRST : CGA_LAST-FIRST+1;
-    if (ega) return (Video)0xa0000000UL + y*1120 + x;
+    if (planar_pitch) return (Video)0xa0000000UL + (planar_top+y*planar_pitch)*80u + x;
     return (Video)0xb8000000UL + 320*y + 80*extra + x;
 }
 
@@ -418,8 +391,8 @@ static unsigned ega_ink(int attr) {
     return fg < bg ? 255 : 0;
 }
 
-/* Share the glyph and decoration work. CGA uses alternate banks. EGA
-   repeats the stems to fill 14 scans and reserves two for underlines. */
+/* Share the glyph and decoration work. CGA uses alternate banks. EGA and
+   VGA use 14 and 19 scans respectively with two reserved for underlines. */
 void cga_draw(int x, int y, unsigned ch, int attr) {
     static const unsigned char __far arrows[][7] = {
         {0,0,31,14,4,0,0}, {4,14,21,4,4,4,4}, {4,4,4,4,21,14,4}
@@ -429,14 +402,14 @@ void cga_draw(int x, int y, unsigned ch, int attr) {
     Video dest = cell(x,y);
     unsigned mask = 0;
     int i;
-    if (ega) mask = ega_ink(attr);
+    if (planar_pitch) mask = ega_ink(attr);
     if (attr >= BAR) {
-        if (!ega && (attr == BAR || attr == TRACK || attr == BUTTON || attr == DIMMED || attr == EDGE || attr == HOT || attr == CLOSE)) mask = 255;
+        if (!planar_pitch && (attr == BAR || attr == TRACK || attr == BUTTON || attr == DIMMED || attr == EDGE || attr == HOT || attr == CLOSE)) mask = 255;
         attr = (attr == CHOSEN || attr == HOT || attr == CLOSE) ? BRIGHT : NORMAL;
     } else if (attr & SELECTED) mask = 255;
     /* Most cells in a repaint are spaces. Skip font and style work on
        the PPC512 and advance down both banks at once. */
-    if (!ega && ch == ' ' && !(attr & (UNDER|DOUBLE_LINE|STRIKETHROUGH))) {
+    if (!planar_pitch && ch == ' ' && !(attr & (UNDER|DOUBLE_LINE|STRIKETHROUGH))) {
         for (i = y >= FIRST && y <= CGA_LAST ? 5 : 4; i; --i) {
             *dest = mask;
             dest[8192] = mask;
@@ -448,7 +421,7 @@ void cga_draw(int x, int y, unsigned ch, int attr) {
     else if (ui == TITLE && x == 78 && (ch == '^' || ch == 'v')) glyph = arrows[ch == '^' ? 1 : 2];
     else glyph = cga_shape(ch);
     /* Plain CGA text needs no decoration or per-scanline bank tests. */
-    if (!ega && !attr && !mask) {
+    if (!planar_pitch && !attr && !mask) {
         /* Even scans start at zero, odd scans at 8192. */
         dest[0] = glyph[0] << 2;
         dest[8192] = glyph[1] << 2;
@@ -461,7 +434,16 @@ void cga_draw(int x, int y, unsigned ch, int attr) {
         if (y >= FIRST && y <= CGA_LAST) dest[320] = dest[8512] = 0;
         return;
     }
-    if (ega) { *dest = mask; dest += 80; }
+    if (planar_pitch) {
+        if (planar_pitch == 19) {
+            /* Separate stores avoid reading back one VGA plane. */
+            *dest = mask;
+            dest[80] = mask;
+            dest += 160;
+        }
+        *dest = mask;
+        dest += 80;
+    }
     for (i = 0; i < 7; ++i) {
         unsigned bits = glyph[i] << 2;
         if (attr & EMPHASIS) {
@@ -470,19 +452,19 @@ void cga_draw(int x, int y, unsigned ch, int attr) {
         }
         /* Give the 14-scan EGA capitals and ordinary letters a wider
            middle. Leave room on both sides for a sloping stroke. */
-        if (ega && !(attr & EMPHASIS)) bits = ((bits & 0x70) << 1) | (bits & 0x1c);
+        if (planar_pitch && !(attr & EMPHASIS)) bits = ((bits & 0x70) << 1) | (bits & 0x1c);
         if (attr & BRIGHT) bits |= bits >> 1;
         if (i == 3 && (attr & STRIKETHROUGH)) bits = 255;
         *dest = bits ^ mask;
-        if (ega) {
+        if (planar_pitch) {
             dest += 80;
-            if (i > 0 && i < 6 && i != 3) {
+            if (planar_pitch == 19 || (i > 0 && i < 6 && i != 3)) {
                 *dest = bits ^ mask;
                 dest += 80;
             }
         } else dest += (i & 1) ? 80-8192 : 8192;
     }
-    if (ega) {
+    if (planar_pitch) {
         if (attr & DOUBLE_LINE) dest[-80] = 255 ^ mask;
         *dest = mask;
         dest[80] = (attr & (UNDER|DOUBLE_LINE) ? 255 : 0) ^ mask;
@@ -505,13 +487,13 @@ static void xor_planes(Video dest, unsigned char bits);
 static void toggle(int x, int y, const unsigned char *shape) {
     Video dest = cell(x,y);
     int i;
-    if (ega) {
+    if (planar_pitch) {
         paper_ink();
         controller(0x1803);
     }
-    for (i=0; i<(ega && !shape ? 12 : 8); ++i) {
+    for (i=0; i<(planar_pitch && !shape ? planar_pitch-2 : 8); ++i) {
         unsigned char bits = shape ? shape[i] : 128;
-        if (ega) {
+        if (planar_pitch) {
             xor_planes(dest,bits);
             dest += 80;
         } else {
@@ -519,7 +501,7 @@ static void toggle(int x, int y, const unsigned char *shape) {
             dest += (i & 1) ? 80-8192 : 8192;
         }
     }
-    if (ega) controller(3);
+    if (planar_pitch) controller(3);
 }
 
 /* Show or erase the insertion bar. */

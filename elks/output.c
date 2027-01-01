@@ -9,8 +9,8 @@
 #include <string.h>
 #include <unistd.h>
 
-ConsoleCells __far cells;
-ConsoleCells __far attributes;
+ConsoleCells cells;
+ConsoleCells attributes;
 
 static int interrupted;
 

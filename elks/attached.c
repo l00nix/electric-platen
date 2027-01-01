@@ -1,4 +1,4 @@
-/* Share the real-mode far segment with the other dialogs and preview. */
+/* Share the read-only far segment with the other dialogs and preview. */
 #pragma code_seg("EP_STYLES", "FAR_DATA")
 /* Each edit creates a private version. Undo restores the attachment in
    memory. Replacing a shared file on disk requires explicit confirmation. */

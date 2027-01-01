@@ -1,6 +1,6 @@
 /* Paper preview. Paint directly into display memory or keep just 23 terminal
  * rows. No framebuffer in the ELKS data segment and no page-sized bitmap. */
-/* ELKS runs in real mode. Keep this cold code with the far tables to
+/* Keep this cold code with the far tables to
    leave room for the editor in three code blocks. See calls.py. */
 #pragma code_seg("EP_PREVIEW", "FAR_DATA")
 #include "proof.h"
@@ -17,13 +17,13 @@
 #include <termios.h>
 
 enum { WIDTH = 640, ROWS = PREVIEW_ROWS };
-#define HEIGHT (ega ? 322 : 184)
-#define VERTICAL_SCALE (ega ? 823 : 1440)
+#define HEIGHT (planar_pitch ? 23*planar_pitch : 184)
+#define VERTICAL_SCALE (planar_pitch == 19 ? 720 : planar_pitch ? 823 : 1440)
 typedef volatile unsigned char __far *Video;
 static int scale, left, upper, right_edge, bottom;
 /* The graphics viewport is below the title bar. */
 static Video scan(int y) {
-    if (ega) return (Video)0xa0000000UL + (y+14)*80;
+    if (planar_pitch) return (Video)0xa0000000UL + (y+planar_top+planar_pitch)*80u;
     return (Video)0xb8000000UL + ((y & 1) ? 8192 : 0) + (y/2+4)*80;
 }
 
@@ -113,7 +113,7 @@ int layout_pictures(Sheets *book, const Sheet *page, int first, int body_top, in
     Pictures pictures = {NULL,NULL,""};
     int painted = 0;
     size_t i;
-    int pitch = ega ? 14 : 10;
+    int pitch = planar_pitch ? planar_pitch : 10;
     paper_ink();
     pictures.document = path;
     for (i=0; i<page->count; ++i) {
@@ -133,10 +133,10 @@ int layout_pictures(Sheets *book, const Sheet *page, int first, int body_top, in
         image = picture(&pictures,name);
         if (!image) continue;
         x = (origin+part->left+line.left_edge+line.moved)*8;
-        top = (ega ? 28 : 16)+pitch*(y+body_top-3);
+        top = (planar_pitch ? 2*pitch : 16)+pitch*(y+body_top-3);
         above = top-(long)pitch*part->part;
         raster(image,x,x+8*line.picture_width,above,above+(long)pitch*line.picture_rows,
-               top < 8 ? 8 : top,top+pitch > HEIGHT-8 && !ega ? HEIGHT-8 : top+pitch,
+               top < 8 ? 8 : top,top+pitch > HEIGHT-8 && !planar_pitch ? HEIGHT-8 : top+pitch,
                8,(COLS-1)*8);
         painted = 1;
     }
@@ -301,7 +301,7 @@ static void paper_background(void) {
 static void text_run_on_page(void *file, const PrintRun *run) {
     int x = (int)((run->left+72)/144)+left, y = (int)((run->top+120)/240)+upper;
     int i;
-    char __far *row;
+    char *row;
     if ((unsigned)y >= (file ? BAND : ROWS)) return;
     row = file ? cells.file[y] : cells.view[y];
     for (i=0; i<run->count; ++i,++x) if ((unsigned)x < (file ? CARRIAGE : COLS)) {
@@ -326,11 +326,11 @@ static int put_sheet(PrintPages *pages, unsigned page, int fd, int rows, int crl
         upper = -first;
         output.from = (long)first*PRINT_ROW;
         output.until = output.from + BAND*PRINT_ROW;
-        fmemset(&cells,' ',sizeof cells);
+        memset(&cells,' ',sizeof cells);
         if (!print_page(pages,page,&output) || store_failed() || format_damage()) return 0;
         for (i=0; i<BAND && first+i<rows; ++i) {
             char line[CARRIAGE+2];
-            fmemcpy(line,cells.file[i],CARRIAGE);
+            memcpy(line,cells.file[i],CARRIAGE);
             int n = CARRIAGE;
             while (n && line[n-1]==' ') --n;
             if (!n) { ++pending; continue; }
@@ -401,7 +401,7 @@ static void bars(PrintPages *pages, unsigned page, int graphics, int zoom) {
         strcat(caption,levels[zoom]);
         for (x=0; x<80; ++x) {
             cga_draw(x,0,x<(int)strlen(caption) ? caption[x] : ' ',BAR);
-            cga_draw(x,ega ? 24 : 20,x<(int)strlen(hint) ? hint[x] : ' ',BAR);
+            cga_draw(x,planar_pitch ? 24 : 20,x<(int)strlen(hint) ? hint[x] : ' ',BAR);
         }
     } else {
         terminal("\033[H\033[0;30;47m");
@@ -409,7 +409,7 @@ static void bars(PrintPages *pages, unsigned page, int graphics, int zoom) {
         terminal("\033[K\033[0;37;44m");
         for (y=0; y<ROWS; ++y) {
             char line[COLS];
-            fmemcpy(line,cells.view[y],COLS);
+            memcpy(line,cells.view[y],COLS);
             terminal("\r\n");
             if (write(1,line,COLS) != COLS) stopped = 1;
         }
@@ -468,7 +468,7 @@ const char *preview(PrintPages *pages, int graphics, char *path) {
         } else {
             left = origin(left,(int)((width+143)/144),COLS);
             upper = origin(upper,(int)((height+239)/240),ROWS);
-            fmemset(&cells,' ',sizeof cells);
+            memset(&cells,' ',sizeof cells);
         }
         k = print_page(pages,page,&output);
         picture_image_close(pictures.image);
