@@ -1,34 +1,33 @@
-.TH EP 1 "December 31, 2026"
+.TH EPWRITE 1 "January 1, 2027"
 .SH NAME
-ep - Electric Platen word processor for ELKS
+epwrite - Electric Platen word processor for ELKS
 .SH SYNOPSIS
-.B ep
+.B epwrite
 [-text|-cga|-ega|-vga|-hwvga] [file]
 .PP
-.B ep
+.B epwrite
 [-text|-cga|-ega|-vga|-hwvga] -p file
 .PP
-.B ep
+.B epwrite
 -p file new.pdf|new.prn
 .PP
-.B ep
+.B epwrite
 -i|-t file.doc new.doc
 .SH DESCRIPTION
 Edit Word for DOS .doc or plain .txt files.
 Word for Windows and DOCX are unsupported.
 Allow 280 KiB plus arguments and environment.
-The editor needs five separate memory blocks.
-If short, try env ep file.doc. On a networked
-HP 200LX also try env env ep file.doc.
-On 512 KiB without networking, exec env ep file.doc
-replaces the shell. Use only with a login prompt.
+Five memory blocks are needed.
+If short, try env epwrite file.doc. On a networked
+HP 200LX also try env env epwrite file.doc.
+On 512 KiB without networking, try
+exec env epwrite file.doc from a login shell.
 Never replace a shell running as process 1.
 .SH DISPLAY
-Text is the default. Use -text to force it.
-The HP 200LX selects monochrome in real mode
-unless you saved other settings.
+Text is the default. -text forces it.
+HP 200LX real mode defaults to monochrome.
 .PP
-Graphics needs local tty1 in 80-column color text.
+Graphics requires tty1 in 80-column color text.
 Use -cga (or -g) for 640x200 monochrome,
 -ega for 640x350 or -vga for 640x480 color.
 These three use the real-mode BIOS.
@@ -38,11 +37,9 @@ CGA has 16 editing lines, other modes 20.
 Graphics draws bold, italic and underline.
 Ctrl-Q restores text.
 .PP
-An explicit switch overrides MODE and reports
-an error if the mode is unavailable.
-Without a switch, MODE may be CGA, EGA, VGA
-or HWVGA. Unavailable modes fall back to text.
-Serial and Telnet sessions stay in text mode.
+A switch overrides MODE and fails if unsupported.
+MODE=CGA, EGA, VGA or HWVGA falls back to text
+if unavailable, including on serial and Telnet.
 File output and conversion ignore MODE.
 .PP
 Ctrl-L swaps Draft and Layout. Both use fixed cells.
@@ -145,8 +142,8 @@ pages. Printer Setup chooses built-in PDF or TTY
 fonts. PDF supports printed line breaks. TTY
 uses fixed widths. Unknown codes are preserved.
 -p previews a saved file or writes PDF
-or plain .prn output. Use -i to build an index or -t for
-contents in a new DOC copy. Use new filenames.
+or plain .prn output. Use -i for an index or
+-t for contents in a new DOC copy. Use new names.
 .PP
 File, Print sends plain text only after confirmation.
 Set EP_PRINTER to /dev/lp or a free serial printer
@@ -176,5 +173,40 @@ Use ASCII filenames. Check page layout in PDF.
 .SH AUTHOR
 ZeroBaud. GPLv3 or later with attribution.
 No warranty.
+.SH LICENSE
+Display code adapted from VCalc 34fe522.
+BSD 2-Clause License
+.PP
+Copyright (c) 2026, Set Lonnert and the Kalkylark
+authors
+.PP
+Redistribution and use in source and binary forms,
+with or without modification, are permitted provided
+that the following conditions are met:
+.PP
+1. Redistributions of source code must retain the
+above copyright notice, this list of conditions and
+the following disclaimer.
+.PP
+2. Redistributions in binary form must reproduce the
+above copyright notice, this list of conditions and
+the following disclaimer in the documentation and/or
+other materials provided with the distribution.
+.PP
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS
+AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED
+WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT
+SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT
+NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR
+TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
+ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF
+ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 .SH SOURCE
 https://github.com/l00nix/electric-platen/tree/elks

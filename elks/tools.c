@@ -311,7 +311,7 @@ int mark_entry(int k) {
     return mark_index_entry(&ed,&pos,a,words,parent,&moved,&message);
 }
 
-/* Read only the installed ep.1. Its short source lines are already wrapped
+/* Read only the installed epwrite.1. Its short source lines are already wrapped
    to the width of the manual window, with just four formatting directives. */
 typedef struct {
     int fd, at, used;
@@ -345,8 +345,8 @@ void manual(void) {
     char text[55], query[32];
     int start = 0, seek = 0, hit = -1, k, row, n;
     query[0] = 0;
-    m.fd = open("/lib/man1/ep.1",O_RDONLY);
-    if (m.fd < 0) { message = "Install /lib/man1/ep.1 or use man ep."; return; }
+    m.fd = open("/lib/man1/epwrite.1",O_RDONLY);
+    if (m.fd < 0) { message = "Manual missing. Try man epwrite."; return; }
     for (;;) {
         int found = 0;
         if (lseek(m.fd,0,SEEK_SET) < 0) break;

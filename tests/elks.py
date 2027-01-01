@@ -1,4 +1,4 @@
-"""Boot a disposable ELKS disk, drive ep through a serial console and check files.
+"""Boot a disposable ELKS disk, drive epwrite through a serial console and check files.
 
 Requires a raw, bootable MINIX hard-disk image with a serial root login,
 /bin/sh, sync, mount, umount and the usual device nodes. The image is
@@ -42,13 +42,13 @@ class Guest:
         self.fs("cp", opts, "/bootopts")
         if args.kernel:
             self.fs("cp", args.kernel, "/linux")
-        copy = folder / "ep"
-        shutil.copyfile(args.bin / "ep", copy)
+        copy = folder / "epwrite"
+        shutil.copyfile(args.bin / "epwrite", copy)
         copy.chmod(0o755)
-        self.fs("cp", copy, "/bin/ep")
+        self.fs("cp", copy, "/bin/epwrite")
         if b"man1" not in self.fs("ls", "/lib").split():
             self.fs("mkdir", "/lib/man1")
-        self.fs("cp", ROOT / "elks/ep.1", "/lib/man1/ep.1")
+        self.fs("cp", ROOT / "elks/epwrite.1", "/lib/man1/epwrite.1")
         if args.fat:
             with self.fat.open("wb") as output:
                 # Whole BIOS cylinders for hard disks. ELKS cannot reach
@@ -180,11 +180,11 @@ def interface(guest):
     """Reject graphics on serial lines and exercise Draft and both lists."""
     # Inherited graphics must leave serial editing and batch output usable.
     guest.shell("export MODE=HWVGA")
-    guest.shell("ep -text letter.doc", TITLE)
+    guest.shell("epwrite -text letter.doc", TITLE)
     guest.send(b"\x11")
     for mode in ("-g", "-cga", "-ega", "-vga", "-hwvga"):
-        assert b"tty1" in guest.shell("ep " + mode + " letter.doc")
-    guest.shell("ep folio.doc", TITLE)
+        assert b"tty1" in guest.shell("epwrite " + mode + " letter.doc")
+    guest.shell("epwrite folio.doc", TITLE)
     guest.send(b"\x1bb", b"Helvetica")
     guest.send(b"\x1b[B\r\x1bd", b"72 pt")
     before = guest.send(b"\x1b[B\rone\x1bitwo\x13", b"Saved")
@@ -192,14 +192,14 @@ def interface(guest):
     if b"2 of 2" not in before:
         guest.wait(b"2 of 2")
     guest.send(b"\x11")
-    opened = guest.shell("ep folio.doc", TITLE)
+    opened = guest.shell("epwrite folio.doc", TITLE)
     assert b"Helvetica" in opened and b"Page break" in opened, opened[-400:]
     guest.send(b"\x11")
 
 
 def destinations(guest):
     """Draft and Layout disagree on NEWSLET. Compare with DOS 0.6.4."""
-    guest.shell("ep news.doc", b"Ctrl+F  Search")
+    guest.shell("epwrite news.doc", b"Ctrl+F  Search")
     guest.send(b"\x072\r", b"2 of ")
     guest.send(b"\x071\r", b"Ctrl+F  Search")
     guest.send(b"\x0799\r", b"Went to the last page.")
@@ -210,7 +210,7 @@ def destinations(guest):
 
 def save_names(guest):
     """Normalize the output path before the overwrite and text-loss prompts."""
-    guest.shell("ep", TITLE)
+    guest.shell("epwrite", TITLE)
     guest.send(b"copy\x13copyqa\r", b"Saved")
     guest.send(b"\x17letter\r", b"Replace existing file?")
     guest.send(b"n\x17keep.raw\r", b"Saved")
@@ -226,7 +226,7 @@ def staged_changes(guest):
     """Check atomic tab edits, picture sizes and explicit sheet replacement."""
     fmt = b"\x1bj" + b"\x1b[C"*4
     insert = b"\x1bj" + b"\x1b[C"*3
-    guest.shell("ep stops.doc", TITLE)
+    guest.shell("epwrite stops.doc", TITLE)
     guest.send(b"one\ttwo\tthree\x13", b"Saved")
     guest.send(fmt+b"t1"+b"\t"*5+b" \r", b'1"')
     # The third word moves from column 16 to 26, with a nine-cell margin.
@@ -236,13 +236,13 @@ def staged_changes(guest):
     guest.send(fmt+b"t", b'Stops: 1" 2"')
     guest.send(b"3"+b"\t"*5+b" \r", b'3"')
     guest.send(b"\x1b\x11")
-    guest.shell("ep photo.doc", TITLE)
+    guest.shell("epwrite photo.doc", TITLE)
     guest.send(b"photo\x13", b"Saved")
     guest.send(insert+b"pchart.scr\r", b'3.75"')
     guest.send(b"3\t", b'1.875"')
     guest.send(b"\t\t \t\t2\r\x13", b"Saved")
     guest.send(b"\x11")
-    guest.shell("ep format.doc", TITLE)
+    guest.shell("epwrite format.doc", TITLE)
     guest.send(b"sample"+fmt+b"a\r"+fmt+b"dc\x1b[B\rl\t \rdh9\rcustom\rformat.sty\r\x13", b"Saved")
     guest.send(fmt+b"dc\x1b[B\rd\rupdated\rformat.sty\r", b"Replace shared STY")
     guest.send(b"n"+fmt+b"dc\x1b[B\rd\rupdated\rformat.sty\r", b"Replace shared STY")
@@ -253,13 +253,13 @@ def staged_changes(guest):
 def selection_and_size(guest):
     """Typing after moving off a selection must preserve the rest of the DOC."""
     right = b"\x1b[C"
-    guest.shell("ep moving.doc", TITLE)
+    guest.shell("epwrite moving.doc", TITLE)
     guest.send(b"one two\x01" + right + b"!\x13", b"Saved")
     guest.send(b"\x06one\r", b"F3 Next")
     guest.send(right + b"+\x13", b"Saved")
     guest.send(b"\x1b[H\x1bh" + right * 3 + b"ONE\x13", b"Saved")
     guest.send(b"\x11")
-    guest.shell("ep sizes.doc", TITLE)
+    guest.shell("epwrite sizes.doc", TITLE)
     guest.send(b"\x1bd10.5\r", b"Ctrl+F  Search")
     guest.send(b"small\x02bold\x01\x13", b"Saved")
     guest.send(b"\x1bj" + right*4 + b"c", b"[-] Bold")
@@ -267,7 +267,7 @@ def selection_and_size(guest):
     for state in (b"X", b" ", b"-"):
         guest.send(b" ", b"\x1b[5;17H\x1b[0;37;46;1m" + state)
     guest.send(b"\r\x11")
-    opened = guest.shell("ep sizes.doc", TITLE)
+    opened = guest.shell("epwrite sizes.doc", TITLE)
     assert b"10.5 pt" in opened
     guest.send(b"\x11")
 
@@ -275,7 +275,7 @@ def selection_and_size(guest):
 def dialogs(guest):
     """Check command hints, disabled printing, the browser and streamed help."""
     menu, right = b"\x1bj", b"\x1b[C"
-    guest.shell("ep letter.doc", TITLE)
+    guest.shell("epwrite letter.doc", TITLE)
     guest.send(menu, b"Starts a new, empty document")
     guest.send(b"p", b"Set EP_PRINTER")
     guest.send(b"\x0f", b"Documents")
@@ -286,14 +286,14 @@ def dialogs(guest):
     guest.send(b"\r" + menu + right*6 + b"m", b"Electric Platen Manual")
     guest.send(b"/layout\r", b"Ctrl-L swaps Draft")
     guest.send(b"\x1b\x11")
-    guest.shell("ep breaks.doc", TITLE)
+    guest.shell("epwrite breaks.doc", TITLE)
     guest.send(b"first" + menu + right*3 + b"b", b"Column break")
     guest.send(b"psecond\x13", b"Saved")
     guest.send(menu + right*4 + b"r", b"Record Style")
     guest.send(b"p", b"Style key")
     guest.send(b"zz\rTrial\rtrial.sty\r\x13", b"Saved")
     guest.send(b"\x11")
-    opened = guest.shell("ep breaks.doc", TITLE)
+    opened = guest.shell("epwrite breaks.doc", TITLE)
     assert b"Page break" in opened
     guest.send(menu + right*4 + b"l", b"Trial")
     guest.send(b"\x1b\x11")
@@ -301,7 +301,7 @@ def dialogs(guest):
 
 def smoke(guest):
     """Edit a Word file, then check the backup and both output formats."""
-    opened = guest.shell("ep letter.doc", b"Ctrl+F  Search")
+    opened = guest.shell("epwrite letter.doc", b"Ctrl+F  Search")
     assert b"Page 1 of " in opened and b"Style" in opened and b"F1  Keys" in opened, opened[-400:]
     guest.send(b"Added \x13", b"Saved")
     opened = guest.send(b"\x0c", b"Ctrl+L  Draft")
@@ -312,10 +312,10 @@ def smoke(guest):
     assert b"Layout" in opened and b"Line 1 " in opened, opened[-400:]
     guest.send(b"\x1a\x11")
     for ext in ("pdf", "prn"):
-        result = guest.shell("ep -p letter.doc out." + ext)
+        result = guest.shell("epwrite -p letter.doc out." + ext)
         assert b"saved." in result, result
-        assert b"Choose a new" in guest.shell("ep -p letter.doc out." + ext)
-    guest.shell("ep new.doc", TITLE)
+        assert b"Choose a new" in guest.shell("epwrite -p letter.doc out." + ext)
+    guest.shell("epwrite new.doc", TITLE)
     guest.send(b"cat dog CAT\rhello\x13", b"Saved")
     guest.send(b"\x06cat\r", b"F3 Next")
     guest.send(b"\x12cat\rlion\ry\x13", b"Saved")
@@ -323,11 +323,11 @@ def smoke(guest):
     guest.send(b"\x19\x13", b"Saved")
     guest.send(b"\x11")
     if guest.args.fat == 12:
-        guest.shell("ep /fat/trial.doc", TITLE)
+        guest.shell("epwrite /fat/trial.doc", TITLE)
         guest.send(b"x\x13", b"disk")
         guest.send(b"\x11n")
     if guest.args.fat:
-        guest.shell("ep letterxxx.doc", TITLE)
+        guest.shell("epwrite letterxxx.doc", TITLE)
         guest.send(b"wrong\x13", b"8.3")
         guest.send(b"\x11n")
 
@@ -373,20 +373,20 @@ def text_features(guest):
     menu, right, down = b"\x1bj", b"\x1b[C", b"\x1b[B"
     hide = menu + right*4 + b"c" + b"\t"*10 + b" \r"
     toggle = menu + right*2 + b"e" + b"\t"*4 + b" \r"
-    guest.shell("ep format.doc", TITLE)
+    guest.shell("epwrite format.doc", TITLE)
     guest.send(b"\x02\x14\x15Together\x01\x0b\x1bh\x13", b"Saved")
     guest.send(b"\x11")
-    opened = guest.shell("ep format.doc", TITLE)
+    opened = guest.shell("epwrite format.doc", TITLE)
     assert b"\x1b[0;37;44;1;3;4;9mTogether" in opened
     guest.send(b"\x11")
-    guest.shell("ep hidden.doc", TITLE)
+    guest.shell("epwrite hidden.doc", TITLE)
     guest.send(b"ABCDEsecretFGHIJ\x13", b"Saved")
     guest.send(b"\x1b[H" + right*5 + b"\x1bh" + right*6 + hide + b"\x1bh\x13", b"Saved")
     guest.send(toggle + b"\x06secret\r", b"Text not found")
     guest.send(b"\x1b[H" + right*5 + b"\x08\x13", b"Saved")
     guest.send(b"\x1a\x1b[H" + right*5 + b"\x1b[3~\x13", b"Saved")
     guest.send(b"\x11")
-    guest.shell("ep accents.doc", TITLE)
+    guest.shell("epwrite accents.doc", TITLE)
     guest.send("café £ ß ".encode() + b"\x05130\r\x13", b"Saved")
     guest.send(b"\x12" + "café\rété\ry".encode() + b"\x13", b"Saved")
     guest.send("☃".encode(), b"unavailable")
@@ -394,7 +394,7 @@ def text_features(guest):
 
     add = menu + right*3 + b"m"
     jump = menu + right + b"b\t"
-    guest.shell("ep marks.doc", TITLE)
+    guest.shell("epwrite marks.doc", TITLE)
     guest.send(b"First\rSecond\x07P1\r" + add + b"start\r\x07P2\r" + add + b"finish\r\x13", b"Saved")
     guest.send(b"\x07P1\r" + jump, b"Bookmarks")
     guest.send(down + b"\rJumped \x13", b"Saved")
@@ -406,7 +406,7 @@ def text_features(guest):
 def annotations(guest):
     """Tab cycles through stamp choices. A second note inherits the first."""
     menu = b"\x1bj" + b"\x1b[C"*3 + b"a"
-    guest.shell("ep stamp.doc", TITLE)
+    guest.shell("epwrite stamp.doc", TITLE)
     guest.send(b"First" + menu + b"AB\t\t\t\rRecord one" + menu + b"\x13", b"Saved")
     guest.send(b"Second" + menu + b"\rRecord two" + menu + b"\x13", b"Saved")
     guest.send(b"Third" + menu + b"\x15\t\rNo stamp" + menu + b"\x13", b"Saved")
@@ -418,12 +418,12 @@ def ruler_and_contents(guest):
     right, insert = b"\x1b[C", b"\x1bj" + b"\x1b[C"*3
     heading = insert + b"h"
     contents = insert + b"c"
-    guest.shell("ep lists.doc", TITLE)
+    guest.shell("epwrite lists.doc", TITLE)
     guest.send(b"\x1bf", b"Tab Pick")
     guest.send(right*9 + b"r\r\x1b[17~\t" + right*3 + b"d\r", b"D")
     guest.send(b"Chapter one\rBody\x13", b"Saved")
     guest.send(b"\x11")
-    opened = guest.shell("ep lists.doc", TITLE)
+    opened = guest.shell("epwrite lists.doc", TITLE)
     opened += guest.send(b"\x1bj" + right*2 + b"r", b"2----+")
     assert b"1--D-+" in re.sub(rb"\x1b\[[0-9;]*m", b"", opened), opened[-400:]
     guest.send(heading + b"1\r", b".c.")
@@ -438,7 +438,7 @@ def tight_disk(args):
     """Use the last free sectors without relying on a particular FAT layout."""
     original = b"abcdefghijklmnopqrstuvwxyz \n"*91 + b"last line.\n"
     assert len(original) == 2559
-    with tempfile.TemporaryDirectory(prefix="ep-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="epwrite-") as tmp:
         guest = Guest(args, Path(tmp))
         guest.put("letter.doc", b"ready")
         guest.put("small.txt", original)
@@ -459,14 +459,14 @@ def tight_disk(args):
         try:
             guest.boot()
             guest.shell("export TEMP=/root")
-            guest.shell("ep small.txt", TITLE)
+            guest.shell("epwrite small.txt", TITLE)
             guest.send(b"X\x13", b"disk may be full")
             guest.send(b"\x11n")
             guest.shell("cat small.bak >/root/kept")
             guest.shell("rm extra")
             # Five sectors each for the new file and reserve, plus
             # three more to grow the two-sector backup to five.
-            guest.shell("ep small.txt", TITLE)
+            guest.shell("epwrite small.txt", TITLE)
             guest.send(b"Y\x13", b"Saved")
             guest.send(b"\x11")
             guest.finish()
@@ -482,7 +482,7 @@ def mixed_edits(guest, seed, steps):
     """One continuous DOC session with a growing undo history and formatting."""
     rng = random.Random(seed)
     lines = [("Row %02d with several words for editing." % n).encode() for n in range(32)]
-    guest.shell("ep mix.doc", TITLE)
+    guest.shell("epwrite mix.doc", TITLE)
     for line in lines:
         guest.send(line + b"\r\x13", b"Saved")
     for n in range(steps):
@@ -514,7 +514,7 @@ def mixed_edits(guest, seed, steps):
             guest.send(b"q", b"Layout")
             guest.send(b"\x0c", b"Draft")
     guest.send(b"\x11")
-    guest.shell("ep mix.doc", TITLE)
+    guest.shell("epwrite mix.doc", TITLE)
     guest.send(b"\x11")
     return [b"\r\n".join(rows) + b"\r\n" for rows in (lines, old)]
 
@@ -539,7 +539,7 @@ def exercise(guest, data, seed, saves):
     backup = "bak" if guest.args.fat else "BAK"
     for base, original in data.items():
         name = base + ".txt"
-        guest.shell("ep " + name, TITLE)
+        guest.shell("epwrite " + name, TITLE)
         content = original
         lines = original.count(b"\n")
         for step in range(saves):
@@ -565,25 +565,25 @@ def exercise(guest, data, seed, saves):
 def preferences(guest):
     """Search from a selection, then save and reload display preferences."""
     guest.shell("export HOME=" + ("/fat/docs" if guest.args.fat else "/root"))
-    guest.shell("ep look.doc", TITLE)
+    guest.shell("epwrite look.doc", TITLE)
     guest.send(b"alpha beta alpha\x13", b"Saved")
     select = b"\x1b[H\x1bh" + b"\x1b[C"*5
     guest.send(select + b"\x06\r", b"F3 Next")
     guest.send(b"omega\x13", b"Saved")
     guest.send(b"\x11")
-    guest.shell("ep look.doc", TITLE)
+    guest.shell("epwrite look.doc", TITLE)
     guest.send(b"\x1bj" + b"\x1b[C"*2 + b"e", b"Text colors")
     # Spaces, Amber, start in Layout, save preferences now.
     guest.send(b" " + b"\t"*5 + b"    \t " + b"\t"*6 + b" \r", b"Saved preferences.")
     guest.send(b"\x11")
-    opened = guest.shell("ep look.doc", TITLE)
+    opened = guest.shell("epwrite look.doc", TITLE)
     assert b"Layout" in opened and b"alpha.beta.omega" in opened, opened[:600]
     guest.send(b"\x1bg\x1b[18~\x11")
     # Changing printer descriptions must preserve unknown stored codes.
-    guest.shell("ep folio.doc", TITLE)
+    guest.shell("epwrite folio.doc", TITLE)
     guest.send(b"\x1bju \t\t \r", b"Printer fonts: TTY")
     guest.send(b"\x11")
-    reopened = guest.shell("ep folio.doc", TITLE)
+    reopened = guest.shell("epwrite folio.doc", TITLE)
     assert b"Unknown 8" in reopened
     guest.send(b"\x1bb", b"Fixed 10 cpi")
     guest.send(b"\x1b\x1bj" + b"\x1b[C"*2 + b"e", b"Edit text colors")
@@ -592,7 +592,7 @@ def preferences(guest):
     guest.send(b"a\r", b"Same colors.")
     guest.send(b"r\x1b[C \r", b"Saved preferences.")
     guest.send(b"\x11")
-    guest.shell("ep folio.doc", TITLE)
+    guest.shell("epwrite folio.doc", TITLE)
     guest.send(b"\x1bj" + b"\x1b[C"*2 + b"e" + b"\t"*11 + b" \t\t \r", b"Enter Save  Esc Cancel")
     # Color OK must not commit the unsaved line number change above.
     guest.send(b"\x1b[Bs\r", b"Saved preferences.")
@@ -600,7 +600,7 @@ def preferences(guest):
 
 
 def test(args, seed):
-    with tempfile.TemporaryDirectory(prefix="ep-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="epwrite-") as tmp:
         guest = Guest(args, Path(tmp))
         data = originals(seed, args.files)
         guest.put("pages.txt", b"Page\f" * 139 + b"End")
@@ -618,7 +618,7 @@ def test(args, seed):
             dialogs(guest)
             selection_and_size(guest)
             smoke(guest)
-            assert b"PDF saved." in guest.shell("ep -p pages.txt pages.pdf")
+            assert b"PDF saved." in guest.shell("epwrite -p pages.txt pages.pdf")
             text_features(guest)
             annotations(guest)
             ruler_and_contents(guest)

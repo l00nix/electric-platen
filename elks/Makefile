@@ -27,7 +27,7 @@ LDFLAGS = -bos2 -s -Wl,option -Wl,dosseg -Wl,option -Wl,start=ep_start \
 LIBC = $(TOPDIR)/libc/libcm.lib
 
 .DELETE_ON_ERROR:
-all: $(EP)/ep
+all: $(EP)/epwrite
 
 $(EP):
 	@mkdir -p $@
@@ -37,9 +37,9 @@ $(EP)/start.obj: elks/start.asm | $(EP)
 
 # Keep WLINK's short calls except those that wrap IP on a real 8086.
 # QEMU 11.1 TCG can follow a wrapped call into the next 64 KiB.
-$(EP)/ep: $(OBJECTS) $(LIBC) elks/calls.py
+$(EP)/epwrite: $(OBJECTS) $(LIBC) elks/calls.py
 	$(WCC) $(LDFLAGS) -o $(EP)/short $(OBJECTS)
-	$(WCC) $(LDFLAGS) -Wl,option -Wl,nofarcalls -Wl,option -Wl,map=$(EP)/ep.map -o $@ $(OBJECTS)
+	$(WCC) $(LDFLAGS) -Wl,option -Wl,nofarcalls -Wl,option -Wl,map=$(EP)/epwrite.map -o $@ $(OBJECTS)
 	python3 elks/calls.py $@ $(EP)/short
 	rm -f $(EP)/short
 	@os2dump $@ | awk '/Automatic data segment:/ { data = $$NF } \
@@ -73,14 +73,14 @@ $(EP)/settings.obj: $(EP)/palette.h
 
 # Stage a standalone EPT development catalogue for testing and mirror import.
 .PHONY: ept
-ept: build/elks/ep elks/ep.1
-	@set -e; dir=build/ept/nightly; pkg=$$dir/pool/ep; \
+ept: build/elks/epwrite elks/epwrite.1
+	@set -e; dir=build/ept/nightly; pkg=$$dir/pool/epwrite; \
 	mkdir -p $$pkg/bin $$pkg/lib/man1; \
-	install -m755 build/elks/ep $$pkg/bin/; install -m644 elks/ep.1 $$pkg/lib/man1/ep.1; \
+	install -m755 build/elks/epwrite $$pkg/bin/; install -m644 elks/epwrite.1 $$pkg/lib/man1/epwrite.1; \
 	rev=$$(git rev-parse --short=7 HEAD); version=0.6.4-$$rev; echo $$version >$$pkg/VERSION; \
-	echo 'ep Electric Platen - Word for DOS document editor' >$$dir/desc; \
-	{ echo '#ept1'; for file in /bin/ep /lib/man1/ep.1; do \
-		mode=755; test "$$file" != /lib/man1/ep.1 || mode=644; \
+	echo 'epwrite Electric Platen - Word processor for ELKS' >$$dir/desc; \
+	{ echo '#ept1'; for file in /bin/epwrite /lib/man1/epwrite.1; do \
+		mode=755; test "$$file" != /lib/man1/epwrite.1 || mode=644; \
 		sum=$$(md5sum "$$pkg$$file" | cut -d' ' -f1); \
-		echo ep $$version $$sum $$(wc -c <"$$pkg$$file") $$mode $$file; \
+		echo epwrite $$version $$sum $$(wc -c <"$$pkg$$file") $$mode $$file; \
 	done; echo '#end'; } >$$dir/index

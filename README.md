@@ -10,9 +10,9 @@ For the original DOS and desktop Linux editions, visit [ZeroBaud’s upstream re
 
 ## Try the development build
 
-**Check F1 for your build’s keys.** This page describes the `elks` branch. The earlier nightly `0.6.4-537d672` still uses F2 for Layout, Ctrl-K to mark and Ctrl-D to delete forward. The [manual for that build](https://github.com/l00nix/electric-platen/blob/537d672/elks/ep.1) lists its other shortcuts.
+The ELKS command and package are now named `epwrite`. If you installed the earlier `ep` nightly, close the editor and run `ept remove ep` before installing `epwrite`. Documents and saved preferences use the same formats.
 
-**Nightly for testing.** The [8088retro nightly catalogue](http://ept.8088retro.com/nightly/index) carries `ep`. Track the submission to [ept-repo.com](http://ept-repo.com) in [EPT pull request #38](https://github.com/sammothxc/ept/pull/38).
+**Nightly for testing.** The [8088retro nightly catalogue](http://ept.8088retro.com/nightly/index) carries `epwrite`. Track the submission to [ept-repo.com](http://ept-repo.com) in [EPT pull request #38](https://github.com/sammothxc/ept/pull/38).
 
 With EPT 2.6 or newer, keep your primary repository first in `/etc/ept.cfg`. If you trust 8088retro, add its line below the primary, as shown here.
 
@@ -24,12 +24,12 @@ REPO=http://ept.8088retro.com
 Later repositories take precedence for packages other than EPT itself. Test in a writable directory with copies of your files.
 
 ```sh
-ept install -n ep
-man ep
-ep
+ept install -n epwrite
+man epwrite
+epwrite
 ```
 
-Read the [manual online](http://ept.8088retro.com/man/ep) before installing, or use `man ep` if your network manual lookup points to 8088retro. The package installs just `/bin/ep` and `/lib/man1/ep.1` (about 245 KiB combined when built from this branch). This build requires a kernel with `CONFIG_EXEC_OS2=y` and 280 KiB of program memory plus space for arguments and environment variables. See [memory and build](#memory-and-build) for 512 KiB machines.
+Read the [manual online](http://ept.8088retro.com/man/epwrite) before installing, or use `man epwrite` if your network manual lookup points to 8088retro. The package installs just `/bin/epwrite` and `/lib/man1/epwrite.1` (about 246 KiB combined when built from this branch). This build requires a kernel with `CONFIG_EXEC_OS2=y` and 280 KiB of program memory plus space for arguments and environment variables. See [memory and build](#memory-and-build) for 512 KiB machines.
 
 ## Feature comparison
 
@@ -47,7 +47,7 @@ The baseline is ZeroBaud’s DOS version 0.6.4. The ELKS build also includes the
 | Preferences | ✅ Show or hide the ribbon, status bar, scroll bars, line and column numbers, marks and hidden text. Save the startup view and choose from 23 text schemes. Customize ink and paper, preview changes in text mode and reset individual items. |
 | Navigation and document tools | ✅ Go To by Draft or printed page, section, footnote, annotation or paragraph. Bookmarks, breaks, index and table of contents. Word Count reports pages, paragraphs, words, letters with and without spaces, selection totals and note words. |
 | Footnotes | ✅ Page-bottom or end-of-section placement in Layout, preview and PDF. Choose the placement in Format → Section. |
-| Help | ✅ F1 shows keys. Help → Manual reads the installed `ep.1` a page at a time. Use **/** to search and **F3** for the next match. |
+| Help | ✅ F1 shows keys. Help → Manual reads the installed `epwrite.1` a page at a time. Use **/** to search and **F3** for the next match. |
 | Pictures | ✅ Insert all seven DOS link types. Keep proportions or set width and height separately. As on DOS, only PCX and SCR images render. Text mode uses placeholders. |
 | Preview and export | ✅ Preview, graphics zoom, PDF progress and paginated plain text. All nine sample PDFs matched the later upstream engine byte for byte with matching inputs, filenames, linked pictures and style sheets. |
 | Printer Setup | 🟡 Both bundled descriptions (PDF and TTY), font lists and line widths. Unknown font codes survive editing. No external printer description files. |
@@ -72,7 +72,7 @@ The baseline is ZeroBaud’s DOS version 0.6.4. The ELKS build also includes the
 - **Hardware and files** — Test stock 512 KiB machines, serial mice, real FAT floppies and recovery after interrupted saves.
 - **Printing** — Verify serial and parallel output on period printers and investigate device-specific formatting.
 
-Please share hardware results, questions and feature requests in [Discussions](https://github.com/l00nix/electric-platen/discussions). Report reproducible bugs in [Issues](https://github.com/l00nix/electric-platen/issues). Include your machine, RAM, ELKS and `ep` versions, video adapter, filesystem and the steps you tried.
+Please share hardware results, questions and feature requests in [Discussions](https://github.com/l00nix/electric-platen/discussions). Report reproducible bugs in [Issues](https://github.com/l00nix/electric-platen/issues). Include your machine, RAM, ELKS and `epwrite` versions, video adapter, filesystem and the steps you tried.
 
 ## Editing a document
 
@@ -80,18 +80,18 @@ The status bar shows page, line on the page, column, view, paragraph style and d
 
 Choose **View → Ruler** to swap the document title for tab stops. **F6** also shows the ruler. Click the font and size fields for lists, or use **Format → Font** and **Format → Size**. The four alignment buttons select left, center, right and justified text. The right-hand scroll bar moves by line or screen. Drag its thumb to jump through the document. Wide pages show a horizontal bar in place of shortcuts. Click it to move along the current line.
 
-- `ep` starts an untitled document. `ep letter.doc` opens a Word for DOS document and `ep notes.txt` edits plain text. Word for Windows and DOCX are unsupported.
-The display switch comes before the filename or `-p`. These options are in the development build. The previous nightly uses `-g` for CGA.
+- `epwrite` starts an untitled document. `epwrite letter.doc` opens a Word for DOS document and `epwrite notes.txt` edits plain text. Word for Windows and DOCX are unsupported.
+The display switch comes before the filename or `-p`. Use `-cga` for CGA. The shorter `-g` still works.
 
 | Command | Display | Editing lines |
 | --- | --- | --- |
-| `ep -text letter.doc` | 80×25 text, also over serial or Telnet | 20 |
-| `ep -cga letter.doc` | 640×200 monochrome CGA. `-g` is an alias. | 16 |
-| `ep -ega letter.doc` | 640×350 color EGA | 20 |
-| `ep -vga letter.doc` | 640×480 color VGA via BIOS | 20 |
-| `ep -hwvga letter.doc` | 640×480 direct VGA, shown as H/W | 20 |
+| `epwrite -text letter.doc` | 80×25 text, also over serial or Telnet | 20 |
+| `epwrite -cga letter.doc` | 640×200 monochrome CGA. `-g` is an alias. | 16 |
+| `epwrite -ega letter.doc` | 640×350 color EGA | 20 |
+| `epwrite -vga letter.doc` | 640×480 color VGA via BIOS | 20 |
+| `epwrite -hwvga letter.doc` | 640×480 direct VGA, shown as H/W | 20 |
 
-With no switch, `ep letter.doc` starts in text unless `MODE` is `CGA`, `EGA`, `VGA` or `HWVGA` and the mode is available. An explicit switch overrides `MODE`. If it cannot be used, EP reports an error. File output and conversion ignore `MODE`.
+With no switch, `epwrite letter.doc` starts in text unless `MODE` is `CGA`, `EGA`, `VGA` or `HWVGA` and the mode is available. An explicit switch overrides `MODE`. If it cannot be used, EP reports an error. File output and conversion ignore `MODE`.
 
 Graphics requires local `tty1` in 80-column color text. CGA, EGA and BIOS VGA require real mode. Direct VGA needs standard 80×25 color VGA text and works on both kernels. All graphics modes draw bold, italic and underline together. **Ctrl-Q** restores the console.
 
@@ -100,7 +100,7 @@ PC text mode indicates formatting with color. In real mode the HP 200LX selects 
 - **F1** shows keys. **Esc** or **F10** opens menus. **F8** starts a selection. Move to extend it. **Ctrl-B**, **Ctrl-T** and **Ctrl-U** toggle bold, italic and underline. **Ctrl-E** opens the character grid. **Ctrl-S** saves. **Ctrl-W** saves under another name.
 - **Ctrl-L** switches between Draft and editable Layout. **F2** opens Font, **F4** opens Size, **Ctrl-G** or **F5** jumps to a page, paragraph, section or note and **F6** edits a tab stop on the ruler. The menus include search and replace, paragraph formatting, columns, headers, tabs, borders, positioned text, style sheets, linked pictures, notes, bookmarks, an index and a table of contents.
 - **Ctrl-P** previews the current edits. Use **PgUp/PgDn** to change pages and **Esc** to return. In graphics mode, **W** toggles between full page and page width. **+** and **-** zoom further. A **+** after the page count means more pages may follow. Text preview uses fixed-width printer spacing. Graphics preview and PDF use the supplied PDF font measurements. Export PDF for the final layout.
-- `ep -p letter.doc letter.pdf` exports a saved document. A `.prn` output produces paginated plain text. `ep -i book.doc index.doc` or `ep -t book.doc contents.doc` makes a copy with the requested list. These commands require unused output filenames. These command-line options only write files or preview on screen.
+- `epwrite -p letter.doc letter.pdf` exports a saved document. A `.prn` output produces paginated plain text. `epwrite -i book.doc index.doc` or `epwrite -t book.doc contents.doc` makes a copy with the requested list. These commands require unused output filenames. These command-line options only write files or preview on screen.
 
 **Go To** uses the active view. Enter a number for a page, `S2` for section two or `P2` for paragraph two. Footnotes and annotations share a counter that restarts each section. Enter `F1` for footnote one or `A3` for annotation three. Repeat to find the next matching mark, wrapping at the end.
 
@@ -114,7 +114,7 @@ An unshifted cursor movement ends a regular selection such as Select All or a se
 
 **Printing.** File → Printer Setup selects TTY or PDF fonts and widths for editing. TTY uses fixed spacing. PDF supports printed line breaks. For direct plain text, configure a free printer port first and set `EP_PRINTER` to `/dev/lp` or `/dev/ttyS0` through `/dev/ttyS3`. File → Print asks for confirmation. Keep the console and mouse ports separate. Check the printer before retrying an interrupted job.
 
-See [the ELKS manual](elks/ep.1) for details. **Tab** moves between the filename, files and folders in the file window or opens the bookmark list. In Annotation, **Tab** chooses no stamp, date, time or both. The initials and stamp choice are remembered for the session. The Insert menu can place an index or contents list at the cursor or at the end. Choose page numbers and indentation there. Rebuilding a list updates it in place.
+See [the ELKS manual](elks/epwrite.1) for details. **Tab** moves between the filename, files and folders in the file window or opens the bookmark list. In Annotation, **Tab** chooses no stamp, date, time or both. The initials and stamp choice are remembered for the session. The Insert menu can place an index or contents list at the cursor or at the end. Choose page numbers and indentation there. Rebuilding a list updates it in place.
 
 **F7** toggles the display of spaces, tabs, paragraph marks and hidden text together. **View → Preferences** lets you change these individually, choose printed line breaks, start in Layout or choose from the 23 built-in text color schemes. Some schemes look alike with the fixed PC palette. CGA stays monochrome. EGA and VGA use fixed palettes. **Edit text colors** opens the PC palette. PgDn shows more items, including page and section breaks. Enter saves the colors to `$HOME/epview.cfg`. Esc cancels. Other settings last for the session unless you select **Save choices now**. Remove that file to reset saved choices.
 
@@ -138,16 +138,16 @@ Keep independent backups. Each successful replacement keeps the previous documen
 
 The editor uses one native 8086 executable, the ELKS C library and the ELKS segmented executable loader (`CONFIG_EXEC_OS2=y`). Open Watcom writes a 16-bit NE file. No DOS, OS/2 runtime, Nano-X or external font files are required.
 
-The executable is 243,966 bytes on disk and requires 285,856 bytes before arguments and environment. Its 24 KiB heap and 5,632-byte stack fit in the main data segment. Allow about 280 KiB in five blocks of approximately 64, 64, 47, 45 and 61 KiB, plus space for arguments and environment variables. Fragmentation matters. If the shell reports insufficient memory while network services are active, try `env ep letter.doc` or `env ep -cga letter.doc`. ELKS can release the shell's temporary data segment before loading the editor this way.
+The executable is 243,978 bytes on disk and requires 285,856 bytes before arguments and environment. Its 24 KiB heap and 5,632-byte stack fit in the main data segment. Allow about 280 KiB in five blocks of approximately 64, 64, 47, 45 and 61 KiB, plus space for arguments and environment variables. Fragmentation matters. If the shell reports insufficient memory while network services are active, try `env epwrite letter.doc` or `env epwrite -cga letter.doc`. ELKS can release the shell's temporary data segment before loading the editor this way.
 
-On the HP 200LX, if memory is still fragmented with networking enabled, try `env env ep letter.doc` or `env env ep -cga letter.doc`. The second invocation of `env` can change which memory blocks are available to the loader. Never replace a shell running as process 1 with `exec`.
+On the HP 200LX, if memory is still fragmented with networking enabled, try `env env epwrite letter.doc` or `env env epwrite -cga letter.doc`. The second invocation of `env` can change which memory blocks are available to the loader. Never replace a shell running as process 1 with `exec`.
 
 On a 512 KiB system with a login prompt, save any shell work first. In QEMU with a BIOS limit of 512 KiB, no upper memory, one console login and network services off, these commands worked even when the commands above ran out of memory.
 
 ```sh
-exec env ep letter.doc
-exec env ep -cga news.doc
-exec env ep -ega letter.doc
+exec env epwrite letter.doc
+exec env epwrite -cga news.doc
+exec env epwrite -ega letter.doc
 ```
 
 Use one command per login. It replaces the shell to free memory, so quitting returns to login and a remote session will close. A stock physical PPC512 has not been tested.
@@ -168,13 +168,13 @@ The build compares two Open Watcom link modes. It keeps short calls that reach t
 
 Real-mode text on tty1 checks that the console writes to the first video page. EP briefly locks the console to paint the first screen directly. Protected-mode text and remote terminals use escape sequences. Protected mode skips the video BIOS and HP ROM checks.
 
-The executable is `build/elks/ep`. From a clean Git checkout, `make -f elks/Makefile ept` stages an isolated test catalogue in `build/ept/nightly`. Its only installed files are `/bin/ep` and one uncompressed `/lib/man1/ep.1`. The index uses the current Git revision and requires `md5sum`.
+The executable is `build/elks/epwrite`. From a clean Git checkout, `make -f elks/Makefile ept` stages an isolated test catalogue in `build/ept/nightly`. Its only installed files are `/bin/epwrite` and one uncompressed `/lib/man1/epwrite.1`. The index uses the current Git revision and requires `md5sum`.
 
 ## Verification
 
 The development build opened `letter.doc` in 9.64 seconds in text mode and 9.89 seconds with `-cga` on the same 512 KiB MartyPC hard disk setup described below. In QEMU, `-g` and `-cga` matched pixel for pixel. The same binary ran in protected mode with 4 MiB. Direct VGA matched real mode in Draft, Layout, fit-page and width preview and after returning to editing. The protected-mode test also saved and reopened an edit and exported a PDF.
 
-At `2dca1f6` in MartyPC on a 4.77 MHz 8088 with 512 KiB and networking off, opening `letter.doc` from the hard disk image took 9.5 seconds in text mode and 9.7 seconds with `-g`. The same test at `3db9926` took 33.8 and 31.1 seconds. These times run from pressing Enter on the `exec env ep` command until the editor waits for input. Physical drives may add extra delay. See the MartyPC captures of [text mode](elks/xt-text.png) and [CGA Draft](elks/xt-cga.png).
+At `2dca1f6` in MartyPC on a 4.77 MHz 8088 with 512 KiB and networking off, opening `letter.doc` from the hard disk image took 9.5 seconds in text mode and 9.7 seconds with `-g`. The same test at `3db9926` took 33.8 and 31.1 seconds. These times run from pressing Enter on the launch command until the editor waits for input. Physical drives may add extra delay. See the MartyPC captures of [text mode](elks/xt-text.png) and [CGA Draft](elks/xt-cga.png).
 
 In paired QEMU tests against DOS 0.6.4, two edits to LETTER.DOC in Draft and Layout produced byte-identical DOC and BAK files on FAT12. We also compare selection movement, typed half-point sizes and mixed formatting. The Go To tests cover Draft and Layout page differences, section changes and mixed note numbering. Save As produced identical DOC, TXT and converted DOC files. Paired tests also matched staged tab changes and an edited Heading 1 style sheet. ELKS preserves filename case in links, which can make DOC bytes differ from DOS. Dialogs and keyboard handling differ on terminals. Only the two bundled printer descriptions are available.
 
@@ -191,6 +191,6 @@ python3 tests/elks.py disk.img --fat 16 --edits 48
 python3 tests/elks.py disk.img --fat 32 --edits 48
 ```
 
-The test checks graphics refusal on serial lines, menu hints, manual search, file filtering, Save As conversions, style changes and backups, staged tabs, linked picture dimensions, word counts, font and size lists, Draft pagination, edits and backups, bookmarks, annotations, preview, export, preferences and filename handling. Add `--tight` to a FAT run to test a save one sector short, then retry with that sector available. This also needs `cat` and `rm` on the boot image. Separately check the local console with `ep -g` and, on compatible hardware, `ep -ega`. Try a mixed-format selection, switch to Layout, zoom in print preview and return to editing. Verify that Ctrl-Q restores text mode.
+The test checks graphics refusal on serial lines, menu hints, manual search, file filtering, Save As conversions, style changes and backups, staged tabs, linked picture dimensions, word counts, font and size lists, Draft pagination, edits and backups, bookmarks, annotations, preview, export, preferences and filename handling. Add `--tight` to a FAT run to test a save one sector short, then retry with that sector available. This also needs `cat` and `rm` on the boot image. Separately check the local console with `epwrite -g` and, on compatible hardware, `epwrite -ega`. Try a mixed-format selection, switch to Layout, zoom in print preview and return to editing. Verify that Ctrl-Q restores text mode.
 
 Original author ZeroBaud. See [NOTICE](NOTICE) and [COPYING](COPYING).

@@ -930,7 +930,7 @@ MENU_ROWS(utilities,UTILITIES_ROWS);
 
 #define HELP_ROWS(X) \
     X("&Keys...\tF1",HELP,"Key reference") \
-    X("&Manual...",MANUAL,"Read ep manual") \
+    X("&Manual...",MANUAL,"Read the manual") \
     X("&About Electric Platen...",ABOUT,"Program details")
 MENU_ROWS(help,HELP_ROWS);
 
@@ -1891,7 +1891,7 @@ static void help_box(int about) {
         "Original author: ZeroBaud",
         "Word for DOS documents and plain text",
         "GNU GPL v3 or later     No warranty",
-        "See man ep for shortcuts and file limits."
+        "See man epwrite for keys and file limits."
     };
     int i, y = 5;
     dialog_title(y++,about ? "About Electric Platen" : "Keys");
@@ -2308,7 +2308,7 @@ int main(int argc, char **argv) {
     if (argc > (job ? 3 : 2) || *name == '-' || strlen(name) >= PATH_CAP ||
         (job && !*name) || (job && job != CTRL('P') && !destination) ||
         (destination && (request >= 0 || strlen(destination) >= PATH_CAP)))
-        problem = "Usage: ep [-text|-cga|-g|-ega|-vga|-hwvga] [[-p] file]\r\n       ep -p file new.pdf|new.prn\r\n       ep -i|-t file.doc new.doc";
+        problem = "Usage: epwrite [-text|-cga|-g|-ega|-vga|-hwvga] [[-p] file]\r\n  epwrite -p file new.pdf|new.prn\r\n  epwrite -i|-t file.doc new.doc";
     else if (!destination && (tcgetattr(0,&saved) || !isatty(1))) problem = "Requires an 80x25 console.";
     else if (!store_open(4) || !formats_open()) problem = "Not enough memory.";
     else if (!(ok = load_file(name,!job))) problem = message;
