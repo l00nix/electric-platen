@@ -26,16 +26,19 @@ unsigned __far *text_acquire(void) {
     if (protected_mode()) return 0;
     info = bios(0x0f00);
     if (((info & 126) != 2) || (info >> 8) != 80) return 0;
-    if (*page == ' ') probe[7] = 'F';
+    /* Leave a nonblank marker where the menu paints a space. */
+    probe[7] = *page == 'F' ? 'i' : 'F';
     if (write(1,probe,8) != 8 || ioctl(0,DCGET_GRAPH,(void *)0)) return 0;
     if (*page == probe[7]) return (unsigned __far *)page;
     text_release();
     return 0;
 }
 
-/* Hand cursor positioning and later changes back to the console. */
-void text_release(void) {
-    ioctl(0,DCREL_GRAPH,(void *)0);
+/* Some ELKS consoles restore the saved text page on release. Return
+   true only if the menu's leading space survived instead of the marker. */
+int text_release(void) {
+    const Video page = (Video)0xb8000000UL;
+    return !ioctl(0,DCREL_GRAPH,(void *)0) && *page == ' ';
 }
 
 /* Match the HP 200LX BIOS model reply as ELXcap does. Read the ROM

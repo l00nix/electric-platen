@@ -1101,8 +1101,13 @@ void display(void) {
     invalidate = 0;
     status();
     if (direct) {
-        text_release();
         direct = NULL;
+        if (!text_release()) {
+            /* ELKS restored the old page. Replay the cached rows through
+               the tty, clearing the uncached last column as well. */
+            send_text("\033[0m\033[2J");
+            recolor();
+        }
     }
     if (!graphics) at(cy, 1+cx-pan);
     flush();

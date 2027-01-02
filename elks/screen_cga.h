@@ -12,7 +12,7 @@ enum { NORMAL = 0, BRIGHT = 1, UNDER = 2, EMPHASIS = 4, SELECTED = 8,
 const unsigned char __far *cga_shape(unsigned ch);
 int pc_console(void);
 unsigned __far *text_acquire(void);
-void text_release(void);
+int text_release(void);
 int hp200lx(void);
 /* Keep 25 cached rows. Center 475 scans in the VGA viewport. */
 extern int planar_pitch;

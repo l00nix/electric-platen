@@ -138,7 +138,7 @@ Keep independent backups. Each successful replacement keeps the previous documen
 
 The editor uses one native 8086 executable, the ELKS C library and the ELKS segmented executable loader (`CONFIG_EXEC_OS2=y`). Open Watcom writes a 16-bit NE file. No DOS, OS/2 runtime, Nano-X or external font files are required.
 
-The executable is 243,978 bytes on disk and requires 285,856 bytes before arguments and environment. Its 24 KiB heap and 5,632-byte stack fit in the main data segment. Allow about 280 KiB in five blocks of approximately 64, 64, 47, 45 and 61 KiB, plus space for arguments and environment variables. Fragmentation matters. If the shell reports insufficient memory while network services are active, try `env epwrite letter.doc` or `env epwrite -cga letter.doc`. ELKS can release the shell's temporary data segment before loading the editor this way.
+The executable is 244,010 bytes on disk and requires 285,888 bytes before arguments and environment. Its 24 KiB heap and 5,632-byte stack fit in the main data segment. Allow about 280 KiB in five blocks of approximately 64, 64, 47, 45 and 61 KiB, plus space for arguments and environment variables. Fragmentation matters. If the shell reports insufficient memory while network services are active, try `env epwrite letter.doc` or `env epwrite -cga letter.doc`. ELKS can release the shell's temporary data segment before loading the editor this way.
 
 On the HP 200LX, if memory is still fragmented with networking enabled, try `env env epwrite letter.doc` or `env env epwrite -cga letter.doc`. The second invocation of `env` can change which memory blocks are available to the loader. Never replace a shell running as process 1 with `exec`.
 
@@ -166,13 +166,17 @@ The four readable code segments include the constant tables and fonts. All mutab
 
 The build compares two Open Watcom link modes. It keeps short calls that reach their target without wrapping the 16-bit instruction pointer. This avoids an incorrect jump observed in QEMU 11.1. ELKS reads each relocation separately. To keep startup fast, `elks/calls.py` shares a pointer for calls to the same function. The kernel relocates code and `elks/start.asm` fills in pointers in writable memory before the C runtime starts.
 
-Real-mode text on tty1 checks that the console writes to the first video page. EP briefly locks the console to paint the first screen directly. Protected-mode text and remote terminals use escape sequences. Protected mode skips the video BIOS and HP ROM checks.
+On real-mode `tty1`, epwrite checks that the console uses the first video page and briefly locks it for a fast first draw. Some ELKS kernels restore the previous text page when the lock is released. If the console probe reappears, epwrite repaints through the terminal from its existing screen cache. Protected-mode text and remote terminals use escape sequences. Protected mode skips the video BIOS and HP ROM checks.
 
 The executable is `build/elks/epwrite`. From a clean Git checkout, `make -f elks/Makefile ept` stages an isolated test catalogue in `build/ept/nightly`. Its only installed files are `/bin/epwrite` and one uncompressed `/lib/man1/epwrite.1`. The index uses the current Git revision and requires `md5sum`.
 
 ## Verification
 
-The development build opened `letter.doc` in 9.64 seconds in text mode and 9.89 seconds with `-cga` on the same 512 KiB MartyPC hard disk setup described below. In QEMU, `-g` and `-cga` matched pixel for pixel. The same binary ran in protected mode with 4 MiB. Direct VGA matched real mode in Draft, Layout, fit-page and width preview and after returning to editing. The protected-mode test also saved and reopened an edit and exported a PDF.
+With the text-page fix, the 512 KiB MartyPC setup below opened `letter.doc` in 9.74 seconds in text mode and 9.87 seconds with `-cga` on ELKS 0.9.2. At `8a906bd`, the same test took 9.67 and 9.90 seconds. On ELKS 0.9.3-dev (`80988d0`), which restores the old page, the corrected text screen took 13.39 seconds and CGA took 9.92 seconds. These are single runs with networking off, using `exec env epwrite` from a login shell.
+
+To check the first text screen, start `epwrite letter.doc` on a populated `tty1` with `MODE` unset. Check the menu, document and status lines **before pressing a key**. Move down one line, toggle Layout twice with **Ctrl-L**, quit with **Ctrl-Q** and reopen with `epwrite -text letter.doc`. No shell text should show through. Run this on a kernel that restores text pages and one that leaves the screen in place. Serial tests alone miss this case. Compare the first screen in QEMU [before](elks/screens/tty-before.png) and [after](elks/screens/tty-after.png) the fix on ELKS 0.9.3-dev.
+
+In QEMU, `-g` and `-cga` matched pixel for pixel. The same binary ran in protected mode with 4 MiB. Direct VGA matched real mode in Draft, Layout, fit-page and width preview and after returning to editing. The protected-mode test also saved and reopened an edit and exported a PDF.
 
 At `2dca1f6` in MartyPC on a 4.77 MHz 8088 with 512 KiB and networking off, opening `letter.doc` from the hard disk image took 9.5 seconds in text mode and 9.7 seconds with `-g`. The same test at `3db9926` took 33.8 and 31.1 seconds. These times run from pressing Enter on the launch command until the editor waits for input. Physical drives may add extra delay. See the MartyPC captures of [text mode](elks/xt-text.png) and [CGA Draft](elks/xt-cga.png).
 
